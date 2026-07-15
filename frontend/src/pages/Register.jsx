@@ -1,0 +1,44 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+
+const emptyForm = { username: '', email: '', password: '', first_name: '', last_name: '', phone: '' };
+
+export default function Register() {
+  const [form, setForm] = useState(emptyForm);
+  const [error, setError] = useState('');
+  const { register } = useAuth();
+  const navigate = useNavigate();
+
+  function handleChange(field, value) {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError('');
+    try {
+      await register(form);
+      navigate('/');
+    } catch (err) {
+      const data = err.response?.data;
+      setError(data ? Object.values(data).flat().join(' ') : 'Não foi possível criar sua conta.');
+    }
+  }
+
+  return (
+    <div className="auth-form">
+      <h1>Criar conta</h1>
+      <form onSubmit={handleSubmit}>
+        <input placeholder="Usuário" value={form.username} onChange={(e) => handleChange('username', e.target.value)} required />
+        <input placeholder="E-mail" type="email" value={form.email} onChange={(e) => handleChange('email', e.target.value)} required />
+        <input placeholder="Nome" value={form.first_name} onChange={(e) => handleChange('first_name', e.target.value)} />
+        <input placeholder="Sobrenome" value={form.last_name} onChange={(e) => handleChange('last_name', e.target.value)} />
+        <input placeholder="Telefone" value={form.phone} onChange={(e) => handleChange('phone', e.target.value)} />
+        <input placeholder="Senha" type="password" value={form.password} onChange={(e) => handleChange('password', e.target.value)} required minLength={8} />
+        {error && <p className="error-message">{error}</p>}
+        <button type="submit">Criar conta</button>
+      </form>
+    </div>
+  );
+}
