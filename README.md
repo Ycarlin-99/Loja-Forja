@@ -6,13 +6,89 @@ E-commerce de suplementos alimentares.
 - **Frontend**: React + Vite (JavaScript)
 - **Pagamento**: Mercado Pago (Checkout Pro)
 
+## Execução rápida (Windows)
+
+Os 3 componentes (MySQL, backend e frontend) precisam estar rodando juntos. O script na raiz sobe tudo de uma vez, cada um em sua janela, e abre a loja no navegador:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\iniciar-loja.ps1
+```
+
+- Loja (cliente): http://localhost:5173
+- API: http://localhost:8000/api/
+- Painel admin (lojista): http://localhost:8000/admin/
+
+Para parar, feche as três janelas. Passo a passo manual e setup inicial estão nas seções abaixo.
+
 ## Estrutura do projeto
 
 ```
 Loja-Forja/
-├── backend/    # API Django (produtos, pedidos, pagamentos, admin)
-└── frontend/   # Aplicação React (catálogo, carrinho, checkout)
+├── backend/          → API em Django - o "cérebro" (regras, banco, admin)
+├── frontend/         → Site em React - o que o cliente vê
+├── docs/             → Documentação (diagrama do banco - DER)
+├── .claude/          → Config do Claude Code (launch.json dos servidores)
+├── README.md         → Este manual
+├── iniciar-loja.ps1  → Script que liga MySQL + backend + frontend
+└── .gitignore        → O que NÃO vai pro Git (senhas, venv, node_modules)
 ```
+
+### backend/ (Django)
+
+```
+backend/
+├── core/             → Configuração central do projeto
+│   ├── settings.py   → Configurações (banco, apps, CORS, segurança)
+│   ├── urls.py       → Rotas principais (liga /api/ e /admin/)
+│   └── wsgi.py/asgi.py → Pontos de entrada do servidor
+├── catalog/          → App: produtos, categorias, marcas
+├── orders/           → App: clientes, carrinho, pedidos
+├── payments/         → App: pagamento (Mercado Pago)
+├── venv/             → Ambiente virtual Python (bibliotecas) - não versionado
+├── manage.py         → Comando do Django (runserver, migrate, etc.)
+├── requirements.txt  → Lista de bibliotecas do projeto
+├── .env              → Senhas e configs - NÃO versionado
+└── .env.example      → Modelo do .env (sem senhas) - versionado
+```
+
+Cada app (`catalog`, `orders`, `payments`) segue o mesmo padrão do Django:
+
+| Arquivo | O que é |
+|---------|---------|
+| `models.py` | As tabelas do banco (cada classe = uma tabela no MySQL) |
+| `serializers.py` | Traduz os dados entre o banco (Python) e a API (JSON) |
+| `views.py` | A lógica de cada endpoint da API |
+| `urls.py` | As rotas daquele app (ex: `/api/products/`) |
+| `admin.py` | Como o app aparece no painel admin |
+| `migrations/` | Histórico de mudanças no banco (versionamento das tabelas) |
+| `filters.py` | (só no catalog) regras de busca/filtro de produtos |
+| `services.py` | (só no payments) integração com o Mercado Pago |
+
+### frontend/ (React + Vite)
+
+```
+frontend/
+├── src/
+│   ├── pages/        → As telas (uma por rota): ProductList, ProductDetail,
+│   │                   Cart, Checkout, CheckoutStatus, Login, Register
+│   ├── components/   → Peças reutilizáveis (Layout, ProductCard)
+│   ├── api/          → Funções que chamam o backend (client, products,
+│   │                   cart, orders, auth)
+│   ├── context/      → Estado global (AuthContext = quem está logado,
+│   │                   CartContext = o que está no carrinho)
+│   ├── assets/       → Imagens usadas no código
+│   ├── App.jsx       → Define todas as rotas do site
+│   ├── main.jsx      → Ponto de partida da aplicação
+│   └── *.css         → Estilos
+├── public/           → Arquivos servidos direto (favicon, ícones)
+├── node_modules/     → Bibliotecas instaladas - não versionado
+├── index.html        → Página HTML base
+├── package.json      → Bibliotecas + comandos (scripts)
+├── vite.config.js    → Configuração do Vite
+└── .env              → Endereço da API (VITE_API_URL) - não versionado
+```
+
+Fluxo: `main.jsx` → `App.jsx` (rotas) → cada rota abre uma `page/` → que usa `components/` e chama o backend via `api/`.
 
 ## Pré-requisitos
 
