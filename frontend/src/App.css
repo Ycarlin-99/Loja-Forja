@@ -246,3 +246,125 @@
   text-align: center;
   padding: 3rem 0;
 }
+
+.checkout-status .order-number {
+  font-size: 1.15rem;
+}
+
+.checkout-status-actions {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 1.5rem;
+}
+
+/* Meus pedidos */
+.orders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.order-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.25rem;
+}
+
+.order-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.order-status {
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--border);
+  color: var(--text);
+}
+
+.order-status-paid,
+.order-status-delivered {
+  background: var(--success);
+  color: #08130d;
+}
+
+.order-status-cancelled {
+  background: var(--error);
+  color: #1b0808;
+}
+
+.order-items {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+
+.order-total {
+  font-weight: 700;
+  margin: 0;
+}
+
+/* Responsivo (celular) */
+@media (max-width: 640px) {
+  .app-shell {
+    padding: 0 1rem;
+  }
+
+  .site-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .site-header nav {
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+
+  .site-main {
+    padding: 1.5rem 0;
+  }
+
+  .filters {
+    flex-direction: column;
+  }
+
+  .filters input,
+  .filters select {
+    width: 100%;
+  }
+
+  .product-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 1rem;
+  }
+
+  .product-detail {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+
+  .address-form {
+    grid-template-columns: 1fr;
+  }
+
+  .address-form button {
+    grid-column: span 1;
+  }
+
+  .cart-table th:first-child,
+  .cart-table td:first-child {
+    max-width: 140px;
+  }
+}

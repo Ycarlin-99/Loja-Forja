@@ -22,7 +22,6 @@ INSTALLED_APPS = [
 
     'catalog',
     'orders',
-    'payments',
 ]
 
 MIDDLEWARE = [
@@ -104,7 +103,3 @@ REST_FRAMEWORK = {
 }
 
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173', cast=Csv())
-
-MERCADOPAGO_ACCESS_TOKEN = config('MERCADOPAGO_ACCESS_TOKEN', default='')
-FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173')
-BACKEND_URL = config('BACKEND_URL', default='http://localhost:8000')

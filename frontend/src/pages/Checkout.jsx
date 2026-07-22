@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { createAddress, createOrder, createPaymentPreference, listAddresses } from '../api/orders';
+import { createAddress, createOrder, listAddresses } from '../api/orders';
 import { useCart } from '../context/CartContext';
 
 const emptyAddress = {
@@ -44,9 +44,8 @@ export default function Checkout() {
     setSubmitting(true);
     try {
       const order = await createOrder(selectedAddress);
-      const preference = await createPaymentPreference(order.id);
       await refreshCart();
-      window.location.href = preference.init_point || preference.sandbox_init_point;
+      navigate('/checkout/sucesso', { state: { orderId: order.id } });
     } catch (err) {
       setError(err.response?.data?.detail || 'Não foi possível finalizar o pedido.');
     } finally {
@@ -118,7 +117,7 @@ export default function Checkout() {
 
       {error && <p className="error-message">{error}</p>}
       <button onClick={handleCheckout} disabled={submitting} className="checkout-button">
-        {submitting ? 'Processando...' : 'Pagar com Mercado Pago'}
+        {submitting ? 'Processando...' : 'Finalizar pedido'}
       </button>
     </div>
   );

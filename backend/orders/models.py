@@ -67,7 +67,7 @@ class CartItem(models.Model):
 
 class Order(models.Model):
     class Status(models.TextChoices):
-        PENDING = 'pending', 'Aguardando pagamento'
+        PENDING = 'pending', 'Pedido recebido'
         PAID = 'paid', 'Pago'
         PROCESSING = 'processing', 'Em separação'
         SHIPPED = 'shipped', 'Enviado'

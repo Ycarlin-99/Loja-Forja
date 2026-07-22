@@ -4,7 +4,7 @@ E-commerce de suplementos alimentares.
 
 - **Backend**: Django + Django REST Framework + MySQL
 - **Frontend**: React + Vite (JavaScript)
-- **Pagamento**: Mercado Pago (Checkout Pro)
+- **Pagamento**: combinado manualmente após o pedido (sem gateway de pagamento online)
 
 ## Execução rápida (Windows)
 
@@ -43,7 +43,6 @@ backend/
 │   └── wsgi.py/asgi.py → Pontos de entrada do servidor
 ├── catalog/          → App: produtos, categorias, marcas
 ├── orders/           → App: clientes, carrinho, pedidos
-├── payments/         → App: pagamento (Mercado Pago)
 ├── venv/             → Ambiente virtual Python (bibliotecas) - não versionado
 ├── manage.py         → Comando do Django (runserver, migrate, etc.)
 ├── requirements.txt  → Lista de bibliotecas do projeto
@@ -51,7 +50,7 @@ backend/
 └── .env.example      → Modelo do .env (sem senhas) - versionado
 ```
 
-Cada app (`catalog`, `orders`, `payments`) segue o mesmo padrão do Django:
+Cada app (`catalog`, `orders`) segue o mesmo padrão do Django:
 
 | Arquivo | O que é |
 |---------|---------|
@@ -62,7 +61,6 @@ Cada app (`catalog`, `orders`, `payments`) segue o mesmo padrão do Django:
 | `admin.py` | Como o app aparece no painel admin |
 | `migrations/` | Histórico de mudanças no banco (versionamento das tabelas) |
 | `filters.py` | (só no catalog) regras de busca/filtro de produtos |
-| `services.py` | (só no payments) integração com o Mercado Pago |
 
 ### frontend/ (React + Vite)
 
@@ -92,7 +90,7 @@ Fluxo: `main.jsx` → `App.jsx` (rotas) → cada rota abre uma `page/` → que u
 
 ## Pré-requisitos
 
-- Python 3.11+
+- Python 3.12+ (obrigatório — o projeto usa Django 6.0, que exige Python 3.12 ou superior)
 - Node.js 20+ (LTS) e npm
 - MySQL 8+ (servidor rodando localmente)
 
@@ -162,10 +160,17 @@ npm run dev
 | PATCH/DELETE | `/api/cart/items/{id}/`          | Atualizar/remover item do carrinho |
 | GET/POST | `/api/addresses/`                    | Endereços do cliente               |
 | GET/POST | `/api/orders/`                       | Listar/criar pedidos               |
-| POST   | `/api/payments/orders/{id}/preference/`| Cria preferência de pagamento (Mercado Pago) |
-| POST   | `/api/payments/webhook/`               | Webhook de confirmação de pagamento |
 
 Autenticação via token: enviar header `Authorization: Token <token>` obtido no login.
+
+## Testes automatizados
+
+O backend tem testes cobrindo o catálogo (listagem, filtros, busca, detalhe) e os pedidos (cadastro, carrinho, criação de pedido com baixa de estoque). Para rodar:
+
+```bash
+cd backend
+python manage.py test
+```
 
 ## Modelagem do banco de dados
 

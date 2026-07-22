@@ -15,7 +15,7 @@ export async function createOrder(addressId) {
   return data;
 }
 
-export async function createPaymentPreference(orderId) {
-  const { data } = await apiClient.post(`/payments/orders/${orderId}/preference/`);
+export async function listOrders() {
+  const { data } = await apiClient.get('/orders/');
   return data;
 }

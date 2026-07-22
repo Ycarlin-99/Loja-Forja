@@ -17,7 +17,6 @@ erDiagram
 
     ADDRESS ||--o{ ORDER : entrega_para
     ORDER ||--o{ ORDER_ITEM : contem
-    ORDER ||--o| PAYMENT : possui
 
     CATEGORY {
         int id PK
@@ -118,19 +117,6 @@ erDiagram
         int quantity
         decimal unit_price
     }
-
-    PAYMENT {
-        int id PK
-        int order_id FK
-        string provider
-        string preference_id
-        string external_payment_id
-        string status
-        decimal amount
-        json raw_response
-        datetime created_at
-        datetime updated_at
-    }
 ```
 
 ## Observações de modelagem
@@ -138,4 +124,4 @@ erDiagram
 - `Product.current_price` é uma propriedade calculada (usa `promotional_price` quando definido, senão `price`) — não é uma coluna no banco.
 - `Cart` pode existir sem pedido finalizado; ao criar um `Order`, os itens do carrinho são copiados para `OrderItem` (com `unit_price` "congelado" no momento da compra) e o carrinho é esvaziado.
 - `Order.address` referencia o endereço no momento da compra. Como o relacionamento é uma FK (não uma cópia dos campos), alterar um `Address` depois retroage no pedido — ponto de atenção para uma eventual evolução (snapshot de endereço).
-- `Payment` tem relação 1:1 com `Order`; o status do pedido (`Order.status`) é atualizado para `paid` via webhook do Mercado Pago quando o pagamento é aprovado.
+- O pagamento é combinado manualmente após o pedido (não há gateway de pagamento online). O lojista atualiza o `Order.status` pelo painel admin conforme o andamento (recebido → pago → em separação → enviado → entregue).

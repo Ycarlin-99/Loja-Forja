@@ -1,18 +1,18 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
-const MESSAGES = {
-  sucesso: { title: 'Pagamento aprovado!', text: 'Obrigado pela compra. Você pode acompanhar o status na sua conta.' },
-  pendente: { title: 'Pagamento pendente', text: 'Assim que a confirmação chegar, atualizaremos seu pedido.' },
-  erro: { title: 'Pagamento não concluído', text: 'Algo deu errado ao processar o pagamento. Tente novamente.' },
-};
+export default function CheckoutStatus() {
+  const { state } = useLocation();
+  const orderId = state?.orderId;
 
-export default function CheckoutStatus({ status }) {
-  const { title, text } = MESSAGES[status];
   return (
     <div className="checkout-status">
-      <h1>{title}</h1>
-      <p>{text}</p>
-      <Link to="/">Voltar aos produtos</Link>
+      <h1>Pedido recebido!</h1>
+      {orderId && <p className="order-number">Seu pedido é o <strong>#{orderId}</strong>.</p>}
+      <p>Obrigado pela compra. Em breve entraremos em contato para combinar o pagamento e a entrega.</p>
+      <div className="checkout-status-actions">
+        <Link to="/meus-pedidos" className="checkout-button">Ver meus pedidos</Link>
+        <Link to="/">Voltar aos produtos</Link>
+      </div>
     </div>
   );
 }
