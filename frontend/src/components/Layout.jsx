@@ -20,7 +20,10 @@ export default function Layout() {
           <Link to="/">Produtos</Link>
           <Link to="/carrinho">Carrinho ({itemCount})</Link>
           {isAuthenticated ? (
-            <button onClick={logout}>Sair</button>
+            <>
+              <Link to="/pedidos">Meus pedidos</Link>
+              <button onClick={logout}>Sair</button>
+            </>
           ) : (
             <Link to="/login">Entrar</Link>
           )}

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -34,16 +36,36 @@ class Address(models.Model):
 
 
 class Cart(models.Model):
+    # Carrinho de visitante (por session_key) nunca foi implementado: a
+    # CartView exige login. O campo foi removido para o modelo nao prometer
+    # algo que o codigo nao faz; volta junto com a funcionalidade, se vier.
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='cart', null=True, blank=True
     )
-    session_key = models.CharField(max_length=40, null=True, blank=True, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     @property
+    def items_total(self):
+        return sum((item.subtotal for item in self.items.all()), Decimal('0.00'))
+
+    @property
+    def shipping_cost(self):
+        # A regra do frete mora em um lugar so. Se a tela calculasse por conta
+        # propria, o valor mostrado poderia divergir do cobrado no pedido.
+        from . import shipping
+
+        return shipping.calcular(self.items_total)
+
+    @property
     def total(self):
-        return sum(item.subtotal for item in self.items.all())
+        return self.items_total + self.shipping_cost
+
+    @property
+    def falta_para_frete_gratis(self):
+        from . import shipping
+
+        return shipping.faltam_para_frete_gratis(self.items_total)
 
     def __str__(self):
         return f'Carrinho #{self.pk}'
@@ -77,14 +99,90 @@ class Order(models.Model):
         CANCELLED = 'cancelled', 'Cancelado'
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='orders')
-    address = models.ForeignKey(Address, on_delete=models.PROTECT, related_name='orders')
+    # Referencia ao endereco cadastrado, que pode sumir depois. A verdade do
+    # pedido sao os campos shipping_* abaixo, copiados na hora da compra: se o
+    # cliente editar ou apagar o endereco, o historico do pedido nao muda.
+    address = models.ForeignKey(
+        Address, on_delete=models.SET_NULL, related_name='orders', null=True, blank=True
+    )
+    shipping_recipient = models.CharField(max_length=150, blank=True)
+    shipping_zip_code = models.CharField(max_length=9, blank=True)
+    shipping_street = models.CharField(max_length=200, blank=True)
+    shipping_number = models.CharField(max_length=20, blank=True)
+    shipping_complement = models.CharField(max_length=100, blank=True)
+    shipping_neighborhood = models.CharField(max_length=100, blank=True)
+    shipping_city = models.CharField(max_length=100, blank=True)
+    shipping_state = models.CharField(max_length=2, blank=True)
+
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    items_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    shipping_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     total_amount = models.DecimalField(max_digits=10, decimal_places=2)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-created_at']
+
+    # Status em que o pedido ainda pode ser cancelado pelo proprio cliente.
+    CANCELAVEIS = {Status.PENDING}
+
+    @property
+    def pode_cancelar(self):
+        return self.status in self.CANCELAVEIS
+
+    @property
+    def endereco_formatado(self):
+        if not self.shipping_street:
+            return ''
+        complemento = f' ({self.shipping_complement})' if self.shipping_complement else ''
+        return (
+            f'{self.shipping_street}, {self.shipping_number}{complemento} - '
+            f'{self.shipping_neighborhood}, {self.shipping_city}/{self.shipping_state} - '
+            f'CEP {self.shipping_zip_code}'
+        )
+
+    def copiar_endereco(self, address):
+        """Congela o endereco no pedido, no momento da compra."""
+        self.shipping_recipient = address.recipient_name
+        self.shipping_zip_code = address.zip_code
+        self.shipping_street = address.street
+        self.shipping_number = address.number
+        self.shipping_complement = address.complement
+        self.shipping_neighborhood = address.neighborhood
+        self.shipping_city = address.city
+        self.shipping_state = address.state
+
+    def cancelar(self):
+        """Cancela e devolve o estoque reservado.
+
+        O estoque baixa quando o pedido e criado. Sem devolver aqui, um pedido
+        abandonado segura a unidade para sempre e o produto some da loja sem
+        ninguem ter comprado.
+        """
+        from django.db import transaction
+
+        if not self.pode_cancelar:
+            raise ValueError(
+                f'Pedido #{self.pk} esta como "{self.get_status_display()}" '
+                'e nao pode mais ser cancelado.'
+            )
+
+        with transaction.atomic():
+            pedido = Order.objects.select_for_update().get(pk=self.pk)
+            if not pedido.pode_cancelar:
+                raise ValueError('Este pedido acabou de mudar de situação. Recarregue a página.')
+
+            for item in pedido.items.select_related('variant'):
+                variacao = item.variant
+                variacao.stock_quantity += item.quantity
+                variacao.save(update_fields=['stock_quantity'])
+
+            pedido.status = Order.Status.CANCELLED
+            pedido.save(update_fields=['status', 'updated_at'])
+
+        self.refresh_from_db()
+        return self
 
     def __str__(self):
         return f'Pedido #{self.pk} - {self.customer}'

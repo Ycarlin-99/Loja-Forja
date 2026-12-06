@@ -6,6 +6,7 @@ import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
 import CheckoutStatus from './pages/CheckoutStatus';
 import Login from './pages/Login';
+import Orders from './pages/Orders';
 import ProductDetail from './pages/ProductDetail';
 import ProductList from './pages/ProductList';
 import Register from './pages/Register';
@@ -20,6 +21,7 @@ function App() {
             <Route index element={<ProductList />} />
             <Route path="produtos/:slug" element={<ProductDetail />} />
             <Route path="carrinho" element={<Cart />} />
+            <Route path="pedidos" element={<Orders />} />
             <Route path="checkout" element={<Checkout />} />
             <Route path="checkout/sucesso" element={<CheckoutStatus status="sucesso" />} />
             <Route path="checkout/pendente" element={<CheckoutStatus status="pendente" />} />

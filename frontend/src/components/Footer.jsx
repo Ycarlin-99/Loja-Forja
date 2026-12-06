@@ -37,7 +37,10 @@ export default function Footer() {
           <Link to="/">Todos os produtos</Link>
           <Link to="/carrinho">Carrinho</Link>
           {isAuthenticated ? (
-            <Link to="/checkout">Finalizar compra</Link>
+            <>
+              <Link to="/pedidos">Meus pedidos</Link>
+              <Link to="/checkout">Finalizar compra</Link>
+            </>
           ) : (
             <>
               <Link to="/login">Entrar</Link>

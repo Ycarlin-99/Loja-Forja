@@ -1,3 +1,4 @@
+anthropic==2.17.0
 asgiref==3.12.1
 certifi==2026.6.17
 charset-normalizer==3.4.9
@@ -6,6 +7,7 @@ django-cors-headers==4.9.0
 django-filter==26.1
 djangorestframework==3.17.1
 idna==3.18
+mercadopago==3.7.0
 mysqlclient==2.2.8
 pillow==12.3.0
 python-decouple==3.8

@@ -4,7 +4,7 @@ import Paginacao from '../components/Paginacao';
 import ProductCard from '../components/ProductCard';
 import { listBrands, listCategories, listProducts } from '../api/products';
 
-const CAMPOS = ['search', 'category', 'brand', 'ordering'];
+const CAMPOS = ['search', 'category', 'brand', 'ordering', 'in_stock'];
 
 export default function ProductList() {
   const [products, setProducts] = useState([]);
@@ -109,6 +109,14 @@ export default function ProductList() {
           <option value="-effective_price">Maior preço</option>
           <option value="name">Nome (A-Z)</option>
         </select>
+        <label className="filtro-estoque">
+          <input
+            type="checkbox"
+            checked={filters.in_stock === 'true'}
+            onChange={(e) => handleChange('in_stock', e.target.checked ? 'true' : '')}
+          />
+          Só em estoque
+        </label>
         {temFiltro && (
           <button type="button" className="limpar-filtros" onClick={() => setSearchParams({}, { replace: true })}>
             Limpar filtros

@@ -56,7 +56,27 @@ export default function Cart() {
           ))}
         </tbody>
       </table>
-      <p className="cart-total">Total: R$ {cart.total}</p>
+      <dl className="cart-resumo">
+        <div>
+          <dt>Produtos</dt>
+          <dd>R$ {cart.items_total}</dd>
+        </div>
+        <div>
+          <dt>Frete</dt>
+          <dd>{Number(cart.shipping_cost) === 0 ? 'Grátis' : `R$ ${cart.shipping_cost}`}</dd>
+        </div>
+        <div className="cart-total">
+          <dt>Total</dt>
+          <dd>R$ {cart.total}</dd>
+        </div>
+      </dl>
+
+      {cart.falta_para_frete_gratis && (
+        <p className="cart-frete-aviso">
+          Faltam R$ {cart.falta_para_frete_gratis} para o frete sair de graça.
+        </p>
+      )}
+
       <Link to="/checkout" className="checkout-button">Finalizar compra</Link>
     </div>
   );

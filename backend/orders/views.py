@@ -1,4 +1,5 @@
 from rest_framework import generics, mixins, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -98,4 +99,18 @@ class OrderViewSet(
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Order.objects.filter(customer=self.request.user.customer).prefetch_related('items')
+        # Sempre filtrado pelo cliente da requisicao: ninguem le o pedido de
+        # outra pessoa, nem passando o id na URL.
+        return (
+            Order.objects.filter(customer=self.request.user.customer)
+            .prefetch_related('items')
+        )
+
+    @action(detail=True, methods=['post'])
+    def cancelar(self, request, pk=None):
+        pedido = self.get_object()
+        try:
+            pedido.cancelar()
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(self.get_serializer(pedido).data)

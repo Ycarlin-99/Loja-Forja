@@ -125,7 +125,16 @@ REST_FRAMEWORK = {
 
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173', cast=Csv())
 
+# Frete. Valores de exemplo: a loja ainda nao tem regra real nem integracao com
+# transportadora. Defina no .env antes de usar para valer.
+SHIPPING_FLAT_RATE = config('SHIPPING_FLAT_RATE', default='24.90')
+SHIPPING_FREE_ABOVE = config('SHIPPING_FREE_ABOVE', default='299.00')
+
 MERCADOPAGO_ACCESS_TOKEN = config('MERCADOPAGO_ACCESS_TOKEN', default='')
+# Segredo da assinatura do webhook do Mercado Pago (painel -> Webhooks).
+# Vazio desliga a validacao: melhor nao validar do que validar errado e
+# descartar notificacao legitima de pagamento em silencio.
+MERCADOPAGO_WEBHOOK_SECRET = config('MERCADOPAGO_WEBHOOK_SECRET', default='')
 FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173')
 BACKEND_URL = config('BACKEND_URL', default='http://localhost:8000')
 

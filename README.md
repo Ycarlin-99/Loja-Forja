@@ -94,22 +94,25 @@ Fluxo: `main.jsx` → `App.jsx` (rotas) → cada rota abre uma `page/` → que u
 
 - Python 3.11+
 - Node.js 20+ (LTS) e npm
-- MySQL 8+ (servidor rodando localmente)
+- MySQL 8+ — **opcional**, veja abaixo
 
-## MySQL — iniciar o servidor (Windows)
+## Banco de dados: SQLite ou MySQL
 
-O MySQL foi instalado via `winget` sem o assistente de configuração (que exige privilégios de administrador), então ele **não roda como serviço do Windows** — precisa ser iniciado manualmente a cada reinício da máquina:
+O projeto roda nos dois. Quem decide é a variável `DB_ENGINE` no `backend/.env`:
 
-```powershell
-& "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe" --defaults-file="C:\ProgramData\MySQL\MySQL Server 8.4\my.ini"
+```ini
+DB_ENGINE=sqlite   # atalho para desenvolvimento, não precisa instalar nada
+DB_ENGINE=mysql    # padrão quando a variável não existe
 ```
 
-Deixe essa janela aberta enquanto for usar o banco (ou rode em background). As credenciais locais (usuário `root`, banco `loja_forja` e a senha) já estão configuradas no arquivo `backend/.env` — que **não é versionado**. Use `backend/.env.example` como referência da estrutura.
+Com `sqlite`, o banco é um arquivo em `backend/db.sqlite3` e não há servidor para
+subir. É o caminho mais curto para ver a loja funcionando.
 
-Se quiser transformar em serviço do Windows (inicia sozinho no boot), abra o PowerShell **como administrador** e rode:
-```powershell
-& "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe" --install MySQL84 --defaults-file="C:\ProgramData\MySQL\MySQL Server 8.4\my.ini"
-Start-Service MySQL84
+Com `mysql`, é preciso um servidor rodando e as credenciais preenchidas
+(`DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`), além do banco criado:
+
+```sql
+CREATE DATABASE loja_forja CHARACTER SET utf8mb4;
 ```
 
 ## Backend — setup
@@ -121,18 +124,19 @@ venv\Scripts\activate          # Windows (PowerShell: venv\Scripts\Activate.ps1)
 pip install -r requirements.txt
 ```
 
-1. Copie `.env.example` para `.env` e preencha `DB_NAME`, `DB_USER`, `DB_PASSWORD` com as credenciais do seu MySQL.
-2. Crie o banco de dados no MySQL:
-   ```sql
-   CREATE DATABASE loja_forja CHARACTER SET utf8mb4;
-   ```
-3. Rode as migrations e crie um superusuário:
+1. Copie `.env.example` para `.env` e ajuste o que precisar (no mínimo `SECRET_KEY`
+   e `DB_ENGINE`).
+2. Rode as migrations, crie um superusuário e popule o catálogo:
    ```bash
    python manage.py migrate
    python manage.py createsuperuser
-   python manage.py seed_catalog   # popula categorias/marcas/produtos de exemplo
+   python manage.py seed_catalog         # categorias, marcas, produtos e variações
+   python manage.py seed_product_images  # ilustrações geradas com Pillow
    ```
-4. Suba o servidor:
+   `seed_product_images` desenha um pote/frasco por variação, com a cor puxando
+   para o sabor. São imagens de desenvolvimento: `backend/media/` não vai para o
+   Git. Use `--force` para refazer as que já existem.
+3. Suba o servidor:
    ```bash
    python manage.py runserver
    ```
@@ -148,22 +152,69 @@ npm run dev
 ```
 - App: http://localhost:5173
 
+## Testes
+
+```bash
+cd backend
+python manage.py test
+```
+
+Cobrem o que dói quando quebra em silêncio: estoque saindo errado, pedido de uma
+conta aparecendo para outra, endereço do histórico mudando sozinho, e o preço
+promocional sendo ignorado na ordenação e no filtro.
+
+## Produtos com variações
+
+`Product` é o guarda-chuva ("Whey Protein Concentrado"). Quem carrega sabor,
+peso, preço, promoção e estoque é `ProductVariant`. Produto sem opção de sabor
+também tem uma variação, só que única — assim a loja não precisa de dois
+caminhos no código.
+
+O carrinho e o pedido apontam para a **variação**, não para o produto. O
+`OrderItem` guarda uma cópia do nome e do rótulo da variação: renomear um
+produto não reescreve o histórico de quem já comprou.
+
+## Assistente de IA
+
+O chat da loja usa a API da Anthropic. A chave fica **só no servidor**
+(`ANTHROPIC_API_KEY` no `.env`): se fosse para o frontend, o Vite a empacotaria
+em texto puro no bundle público.
+
+Sem a chave o site funciona normalmente e só o chat responde que não está
+configurado. O assistente busca no catálogo por ferramenta, em vez de responder
+de memória, e consulta pedidos apenas da conta autenticada.
+
+## Frete
+
+`backend/orders/shipping.py` implementa a regra mais simples possível: valor
+fixo, grátis acima de um subtotal. **Os valores em `SHIPPING_FLAT_RATE` e
+`SHIPPING_FREE_ABOVE` são exemplos** — ajuste no `.env` antes de usar para
+valer. Não há integração com transportadora.
+
 ## Principais endpoints da API
 
 | Método | Endpoint                              | Descrição                         |
 |--------|----------------------------------------|------------------------------------|
-| GET    | `/api/products/`                       | Lista produtos (filtros: `category`, `brand`, `product_type`, `min_price`, `max_price`, `search`, `ordering`) |
-| GET    | `/api/products/{slug}/`                | Detalhe do produto                 |
+| GET    | `/api/products/`                       | Lista produtos (filtros: `category`, `brand`, `product_type`, `flavor`, `in_stock`, `min_price`, `max_price`, `search`, `ordering`, `page`, `page_size`) |
+| GET    | `/api/products/{slug}/`                | Detalhe do produto, com suas variações |
 | GET    | `/api/categories/`, `/api/brands/`     | Listas de categorias e marcas      |
-| POST   | `/api/auth/register/`                  | Cadastro de cliente                |
+| POST   | `/api/auth/register/`                  | Cadastro de cliente (aceita `cpf`) |
 | POST   | `/api/auth/login/`                     | Login (retorna token)              |
-| GET    | `/api/cart/`                           | Carrinho do usuário autenticado    |
-| POST   | `/api/cart/items/`                     | Adicionar item ao carrinho         |
+| GET    | `/api/cart/`                           | Carrinho, com subtotal, frete e total |
+| POST   | `/api/cart/items/`                     | Adicionar item (`variant_id`)      |
 | PATCH/DELETE | `/api/cart/items/{id}/`          | Atualizar/remover item do carrinho |
 | GET/POST | `/api/addresses/`                    | Endereços do cliente               |
 | GET/POST | `/api/orders/`                       | Listar/criar pedidos               |
+| POST   | `/api/orders/{id}/cancelar/`           | Cancela e devolve o estoque        |
 | POST   | `/api/payments/orders/{id}/preference/`| Cria preferência de pagamento (Mercado Pago) |
 | POST   | `/api/payments/webhook/`               | Webhook de confirmação de pagamento |
+| POST   | `/api/assistant/chat/`                 | Uma rodada de conversa com o assistente |
+
+Listagens paginadas respondem com `count`, `total_pages`, `current_page`,
+`page_size`, `next`, `previous` e `results`.
+
+O carrinho guarda a **variação** (`variant_id`), não o produto: é ela que tem
+preço e estoque próprios.
 
 Autenticação via token: enviar header `Authorization: Token <token>` obtido no login.
 

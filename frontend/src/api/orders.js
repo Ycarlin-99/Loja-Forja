@@ -15,6 +15,17 @@ export async function createOrder(addressId) {
   return data;
 }
 
+export async function listOrders() {
+  const { data } = await apiClient.get('/orders/');
+  return data;
+}
+
+// Cancelar devolve o estoque reservado pelo pedido.
+export async function cancelOrder(orderId) {
+  const { data } = await apiClient.post(`/orders/${orderId}/cancelar/`);
+  return data;
+}
+
 export async function createPaymentPreference(orderId) {
   const { data } = await apiClient.post(`/payments/orders/${orderId}/preference/`);
   return data;

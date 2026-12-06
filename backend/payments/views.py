@@ -1,5 +1,9 @@
+import logging
+
+from django.conf import settings
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
+from mercadopago.webhook import InvalidWebhookSignatureError, WebhookSignatureValidator
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -9,6 +13,36 @@ from orders.models import Order
 
 from . import services
 from .models import Payment
+
+logger = logging.getLogger(__name__)
+
+
+def _assinatura_valida(request):
+    """Confere a assinatura da notificacao do Mercado Pago.
+
+    Usa o validador do SDK oficial em vez de reimplementar: a documentacao
+    publica nao descreve o manifest do HMAC, e errar o formato faria o site
+    descartar notificacao legitima de pagamento em silencio.
+
+    Sem segredo configurado, nao valida. A protecao que ja existe continua
+    valendo: o webhook nao confia no corpo do POST, ele reconsulta o pagamento
+    na API do Mercado Pago e usa a resposta de la.
+    """
+    segredo = settings.MERCADOPAGO_WEBHOOK_SECRET
+    if not segredo:
+        return True
+
+    try:
+        WebhookSignatureValidator.validate(
+            request.headers.get('x-signature'),
+            request.headers.get('x-request-id'),
+            request.query_params.get('data.id'),
+            segredo,
+        )
+    except InvalidWebhookSignatureError as exc:
+        logger.warning('Webhook do Mercado Pago com assinatura invalida: %s', exc)
+        return False
+    return True
 
 
 class CreatePreferenceView(APIView):
@@ -48,6 +82,9 @@ class WebhookView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
+        if not _assinatura_valida(request):
+            return Response(status=status.HTTP_401_UNAUTHORIZED)
+
         payment_id = request.query_params.get('data.id') or request.data.get('data', {}).get('id')
         topic = request.query_params.get('type') or request.data.get('type')
 

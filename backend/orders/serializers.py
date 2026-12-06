@@ -4,24 +4,41 @@ from rest_framework import serializers
 
 from catalog.models import ProductVariant
 
+from . import shipping
 from .models import Address, Cart, CartItem, Customer, Order, OrderItem
+from .validators import limpar_cpf, validar_cpf
 
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
     phone = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    # O CPF e necessario para a cobranca no Mercado Pago. Opcional no cadastro
+    # para nao travar quem so quer navegar, mas validado quando preenchido.
+    cpf = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, validators=[validar_cpf]
+    )
+    email = serializers.EmailField(required=True)
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'password', 'first_name', 'last_name', 'phone']
+        fields = [
+            'id', 'username', 'email', 'password',
+            'first_name', 'last_name', 'phone', 'cpf',
+        ]
+
+    def validate_email(self, valor):
+        if User.objects.filter(email__iexact=valor).exists():
+            raise serializers.ValidationError('Já existe uma conta com este e-mail.')
+        return valor
 
     def create(self, validated_data):
         phone = validated_data.pop('phone', '')
+        cpf = limpar_cpf(validated_data.pop('cpf', ''))
         password = validated_data.pop('password')
         user = User(**validated_data)
         user.set_password(password)
         user.save()
-        Customer.objects.create(user=user, phone=phone)
+        Customer.objects.create(user=user, phone=phone, cpf=cpf)
         return user
 
 
@@ -82,11 +99,19 @@ class CartItemSerializer(serializers.ModelSerializer):
 
 class CartSerializer(serializers.ModelSerializer):
     items = CartItemSerializer(many=True, read_only=True)
+    items_total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    shipping_cost = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    falta_para_frete_gratis = serializers.DecimalField(
+        max_digits=10, decimal_places=2, read_only=True, allow_null=True
+    )
 
     class Meta:
         model = Cart
-        fields = ['id', 'items', 'total']
+        fields = [
+            'id', 'items', 'items_total', 'shipping_cost', 'total',
+            'falta_para_frete_gratis',
+        ]
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
@@ -105,18 +130,24 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
 class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
-    address = AddressSerializer(read_only=True)
     address_id = serializers.PrimaryKeyRelatedField(
         queryset=Address.objects.all(), source='address', write_only=True
     )
+    # O endereco exibido vem do que foi congelado no pedido, nao do cadastro
+    # atual do cliente.
+    endereco = serializers.CharField(source='endereco_formatado', read_only=True)
+    destinatario = serializers.CharField(source='shipping_recipient', read_only=True)
+    status_label = serializers.CharField(source='get_status_display', read_only=True)
+    pode_cancelar = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Order
         fields = [
-            'id', 'status', 'total_amount', 'address', 'address_id',
-            'items', 'created_at',
+            'id', 'status', 'status_label', 'items_amount', 'shipping_cost',
+            'total_amount', 'endereco', 'destinatario', 'address_id',
+            'items', 'pode_cancelar', 'created_at',
         ]
-        read_only_fields = ['status', 'total_amount']
+        read_only_fields = ['status', 'items_amount', 'shipping_cost', 'total_amount']
 
     def create(self, validated_data):
         request = self.context['request']
@@ -126,6 +157,10 @@ class OrderSerializer(serializers.ModelSerializer):
         if not cart or not cart.items.exists():
             raise serializers.ValidationError('Carrinho vazio.')
 
+        endereco = validated_data['address']
+        if endereco.customer_id != customer.id:
+            raise serializers.ValidationError('Endereço não pertence a esta conta.')
+
         with transaction.atomic():
             itens = list(
                 cart.items.select_related('variant__product')
@@ -134,12 +169,20 @@ class OrderSerializer(serializers.ModelSerializer):
                 .select_for_update(of=('variant',))
             )
 
-            total = sum(item.subtotal for item in itens)
-            order = Order.objects.create(
+            subtotal = sum(item.subtotal for item in itens)
+            frete = shipping.calcular(subtotal)
+
+            order = Order(
                 customer=customer,
-                address=validated_data['address'],
-                total_amount=total,
+                address=endereco,
+                items_amount=subtotal,
+                shipping_cost=frete,
+                total_amount=subtotal + frete,
             )
+            # Congela o endereco: editar ou apagar o cadastrado depois nao
+            # reescreve para onde este pedido foi enviado.
+            order.copiar_endereco(endereco)
+            order.save()
 
             for item in itens:
                 variacao = item.variant
