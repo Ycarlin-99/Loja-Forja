@@ -12,8 +12,23 @@ export default function ProductCard({ product }) {
       </div>
       <div className="product-card-body">
         <span className="product-card-brand">{product.brand}</span>
-        <h3>{product.name}{product.flavor ? ` - ${product.flavor}` : ''}</h3>
-        <p className="product-card-price">R$ {product.current_price}</p>
+        <h3>{product.name}</h3>
+        <p className="product-card-price">
+          {/* Com variações de preços diferentes, o card mostra o menor com
+              "a partir de" — anunciar um preço só seria enganoso. */}
+          {product.has_price_range && <span className="product-card-desde">a partir de</span>}
+          R$ {product.current_price}
+          {/* Sem o preco antigo riscado, a promocao vira so um preco menor e
+              a pessoa nao percebe que esta levando desconto. */}
+          {product.list_price && (
+            <span className="product-card-price-old">R$ {product.list_price}</span>
+          )}
+        </p>
+        {product.variant_count > 1 && (
+          <span className="product-card-opcoes">
+            {product.variant_count} opções
+          </span>
+        )}
         {!product.in_stock && <span className="badge-out">Fora de estoque</span>}
       </div>
     </Link>

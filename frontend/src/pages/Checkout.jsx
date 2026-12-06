@@ -16,6 +16,7 @@ export default function Checkout() {
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [placedOrder, setPlacedOrder] = useState(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -35,23 +36,77 @@ export default function Checkout() {
     setShowForm(false);
   }
 
+  async function goToPayment(orderId) {
+    const preference = await createPaymentPreference(orderId);
+    const url = preference.init_point || preference.sandbox_init_point;
+    if (!url) throw new Error('Preferência de pagamento sem URL de redirecionamento.');
+    window.location.href = url;
+  }
+
+  function paymentErrorMessage(err) {
+    return err.response?.data?.detail
+      || 'Não foi possível iniciar o pagamento agora. Seu pedido foi registrado e segue aguardando pagamento.';
+  }
+
   async function handleCheckout() {
     setError('');
     if (!selectedAddress) {
       setError('Selecione um endereço de entrega.');
       return;
     }
+
     setSubmitting(true);
+    let order;
     try {
-      const order = await createOrder(selectedAddress);
-      const preference = await createPaymentPreference(order.id);
-      await refreshCart();
-      window.location.href = preference.init_point || preference.sandbox_init_point;
+      order = await createOrder(selectedAddress);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Não foi possível finalizar o pedido.');
+      setError(err.response?.data?.detail || 'Não foi possível criar o pedido.');
+      setSubmitting(false);
+      return;
+    }
+
+    // Criar o pedido ja esvaziou o carrinho e baixou o estoque no servidor.
+    // Sincronizar aqui, antes do pagamento, evita que a tela siga mostrando
+    // itens que nao existem mais caso o passo seguinte falhe.
+    setPlacedOrder(order);
+    await refreshCart();
+
+    try {
+      await goToPayment(order.id);
+    } catch (err) {
+      setError(paymentErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function handleRetryPayment() {
+    setError('');
+    setSubmitting(true);
+    try {
+      await goToPayment(placedOrder.id);
+    } catch (err) {
+      setError(paymentErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  // O pedido existe, so o pagamento nao foi concluido. Esta tela substitui o
+  // aviso de "carrinho vazio", que esconderia o pedido recem-criado.
+  if (placedOrder) {
+    return (
+      <div className="checkout">
+        <h1>Pedido #{placedOrder.id} registrado</h1>
+        <p>Total: R$ {placedOrder.total_amount}</p>
+        <p>Status: aguardando pagamento.</p>
+        {error && <p className="error-message">{error}</p>}
+        <button onClick={handleRetryPayment} disabled={submitting} className="checkout-button">
+          {submitting ? 'Processando...' : 'Tentar pagamento novamente'}
+        </button>
+        <button type="button" onClick={() => navigate('/')}>Voltar aos produtos</button>
+      </div>
+    );
   }
 
   if (!cart || cart.items.length === 0) {

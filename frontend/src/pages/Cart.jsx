@@ -31,11 +31,19 @@ export default function Cart() {
         <tbody>
           {cart.items.map((item) => (
             <tr key={item.id}>
-              <td>{item.product.name}{item.product.flavor ? ` - ${item.product.flavor}` : ''}</td>
+              <td>
+                <Link to={`/produtos/${item.variant.product_slug}`}>
+                  {item.variant.product_name}
+                </Link>
+                {item.variant.label !== 'Padrão' && (
+                  <span className="cart-variacao">{item.variant.label}</span>
+                )}
+              </td>
               <td>
                 <input
                   type="number"
                   min="1"
+                  max={item.variant.stock_quantity}
                   value={item.quantity}
                   onChange={(e) => updateItem(item.id, Number(e.target.value))}
                 />

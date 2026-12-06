@@ -19,7 +19,7 @@ class AddressAdmin(admin.ModelAdmin):
 class OrderItemInline(admin.TabularInline):
     model = OrderItem
     extra = 0
-    readonly_fields = ['product', 'quantity', 'unit_price']
+    readonly_fields = ['variant', 'product_name', 'variant_label', 'quantity', 'unit_price']
     can_delete = False
 
 

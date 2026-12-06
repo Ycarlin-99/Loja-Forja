@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Brand, Category, Product, ProductImage
+from .models import Brand, Category, Product, ProductImage, ProductVariant
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -18,43 +18,92 @@ class BrandSerializer(serializers.ModelSerializer):
 class ProductImageSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductImage
-        fields = ['id', 'image', 'is_primary', 'order']
+        fields = ['id', 'image', 'variant', 'is_primary', 'order']
+
+
+def _url_absoluta(imagem, context):
+    if not imagem:
+        return None
+    request = context.get('request')
+    url = imagem.image.url
+    return request.build_absolute_uri(url) if request else url
+
+
+class ProductVariantSerializer(serializers.ModelSerializer):
+    current_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    in_stock = serializers.BooleanField(read_only=True)
+    is_on_sale = serializers.BooleanField(read_only=True)
+    label = serializers.CharField(read_only=True)
+    image = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProductVariant
+        fields = [
+            'id', 'flavor', 'weight_grams', 'price', 'promotional_price',
+            'current_price', 'stock_quantity', 'in_stock', 'is_on_sale',
+            'label', 'image',
+        ]
+
+    def get_image(self, obj):
+        """Imagem daquele sabor, para o seletor trocar a foto junto."""
+        return _url_absoluta(obj.images.first(), self.context)
 
 
 class ProductListSerializer(serializers.ModelSerializer):
     category = serializers.StringRelatedField()
     brand = serializers.StringRelatedField()
     current_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    has_price_range = serializers.BooleanField(read_only=True)
+    variant_count = serializers.IntegerField(read_only=True)
+    in_stock = serializers.BooleanField(read_only=True)
     primary_image = serializers.SerializerMethodField()
+    # Preco cheio da variacao mais barata, para o card riscar quando houver
+    # promocao. Vem aqui pronto porque o card nao recebe as variacoes.
+    list_price = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
         fields = [
             'id', 'name', 'slug', 'category', 'brand', 'product_type',
-            'flavor', 'price', 'promotional_price', 'current_price',
+            'current_price', 'list_price', 'has_price_range', 'variant_count',
             'in_stock', 'primary_image',
         ]
 
-    def get_primary_image(self, obj):
-        image = obj.images.filter(is_primary=True).first() or obj.images.first()
-        if image:
-            request = self.context.get('request')
-            url = image.image.url
-            return request.build_absolute_uri(url) if request else url
+    def _variacao_mais_barata(self, obj):
+        ativas = obj.active_variants
+        return min(ativas, key=lambda v: v.current_price) if ativas else None
+
+    def get_list_price(self, obj):
+        variacao = self._variacao_mais_barata(obj)
+        if variacao and variacao.is_on_sale:
+            # Formatado aqui porque SerializerMethodField nao tem tipo: um
+            # Decimal cru sairia como 12.9 no JSON, e o preco apareceria
+            # sem o centavo na tela.
+            return f'{variacao.price:.2f}'
         return None
+
+    def get_primary_image(self, obj):
+        imagem = (
+            obj.images.filter(is_primary=True).first()
+            or obj.images.first()
+        )
+        return _url_absoluta(imagem, self.context)
 
 
 class ProductDetailSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
     brand = BrandSerializer(read_only=True)
+    variants = ProductVariantSerializer(many=True, read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
     current_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    max_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    has_price_range = serializers.BooleanField(read_only=True)
+    in_stock = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Product
         fields = [
             'id', 'name', 'slug', 'category', 'brand', 'product_type',
-            'description', 'flavor', 'weight_grams', 'price',
-            'promotional_price', 'current_price', 'stock_quantity',
-            'in_stock', 'images', 'created_at',
+            'description', 'current_price', 'max_price', 'has_price_range',
+            'in_stock', 'variants', 'images', 'created_at',
         ]

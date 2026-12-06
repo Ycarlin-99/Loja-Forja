@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     'catalog',
     'orders',
     'payments',
+    'assistant',
 ]
 
 MIDDLEWARE = [
@@ -55,19 +56,32 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'core.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': config('DB_NAME'),
-        'USER': config('DB_USER'),
-        'PASSWORD': config('DB_PASSWORD'),
-        'HOST': config('DB_HOST', default='localhost'),
-        'PORT': config('DB_PORT', default='3306'),
-        'OPTIONS': {
-            'charset': 'utf8mb4',
-        },
+# Motor do banco: 'mysql' (padrao, usado em producao) ou 'sqlite' (atalho para
+# desenvolvimento local, quando nao ha um servidor MySQL disponivel na maquina).
+# Controlado por DB_ENGINE no .env.
+DB_ENGINE = config('DB_ENGINE', default='mysql')
+
+if DB_ENGINE == 'sqlite':
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': config('DB_NAME'),
+            'USER': config('DB_USER'),
+            'PASSWORD': config('DB_PASSWORD'),
+            'HOST': config('DB_HOST', default='localhost'),
+            'PORT': config('DB_PORT', default='3306'),
+            'OPTIONS': {
+                'charset': 'utf8mb4',
+            },
+        }
+    }
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -99,8 +113,14 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.AllowAny',
     ],
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'DEFAULT_PAGINATION_CLASS': 'core.pagination.PaginacaoPadrao',
     'PAGE_SIZE': 12,
+    # O endpoint do assistente e publico e cada pergunta custa tokens. Sem um
+    # teto, uma aba presa num loop ou um robo consumiria a cota da loja.
+    # O escopo 'assistant' e aplicado em assistant/views.py.
+    'DEFAULT_THROTTLE_RATES': {
+        'assistant': config('ASSISTANT_RATE_LIMIT', default='60/hour'),
+    },
 }
 
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:5173', cast=Csv())
@@ -108,3 +128,8 @@ CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:
 MERCADOPAGO_ACCESS_TOKEN = config('MERCADOPAGO_ACCESS_TOKEN', default='')
 FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173')
 BACKEND_URL = config('BACKEND_URL', default='http://localhost:8000')
+
+# Chave do assistente de IA. Fica so no servidor: se fosse para o frontend, o
+# Vite a empacotaria em texto puro no bundle publico. Sem ela o site funciona
+# normalmente e so o chat responde que nao esta configurado.
+ANTHROPIC_API_KEY = config('ANTHROPIC_API_KEY', default='')

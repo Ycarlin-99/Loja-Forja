@@ -5,8 +5,10 @@ export async function getCart() {
   return data;
 }
 
-export async function addCartItem(productId, quantity = 1) {
-  const { data } = await apiClient.post('/cart/items/', { product_id: productId, quantity });
+// O carrinho guarda a variação (sabor/tamanho), não o produto: é a variação
+// que tem preço e estoque próprios.
+export async function addCartItem(variantId, quantity = 1) {
+  const { data } = await apiClient.post('/cart/items/', { variant_id: variantId, quantity });
   return data;
 }
 

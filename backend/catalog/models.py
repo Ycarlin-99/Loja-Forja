@@ -37,6 +37,14 @@ class Brand(models.Model):
 
 
 class Product(models.Model):
+    """O produto como a pessoa pensa nele: "Whey Protein Concentrado".
+
+    Preco, estoque, sabor e peso NAO ficam aqui: moram em ProductVariant. Um
+    produto sem sabor tambem tem uma variacao, so que unica. Assim a loja trata
+    "um sabor" e "cinco sabores" pelo mesmo caminho, e o carrinho sempre aponta
+    para algo que tem preco e estoque proprios.
+    """
+
     class ProductType(models.TextChoices):
         PROTEIN = 'protein', 'Proteína'
         CREATINE = 'creatine', 'Creatina'
@@ -44,6 +52,8 @@ class Product(models.Model):
         VITAMIN = 'vitamin', 'Vitamina/Mineral'
         AMINO_ACID = 'amino_acid', 'Aminoácido'
         CARBOHYDRATE = 'carbohydrate', 'Carboidrato'
+        THERMOGENIC = 'thermogenic', 'Termogênico'
+        BAR = 'bar', 'Barra e Snack'
         OTHER = 'other', 'Outro'
 
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name='products')
@@ -52,11 +62,6 @@ class Product(models.Model):
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     product_type = models.CharField(max_length=20, choices=ProductType.choices, default=ProductType.OTHER)
     description = models.TextField(blank=True)
-    flavor = models.CharField(max_length=100, blank=True)
-    weight_grams = models.PositiveIntegerField(null=True, blank=True, help_text='Peso líquido em gramas')
-    price = models.DecimalField(max_digits=10, decimal_places=2)
-    promotional_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
-    stock_quantity = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -66,23 +71,117 @@ class Product(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(f'{self.name}-{self.flavor}' if self.flavor else self.name)
+            self.slug = self._build_slug()
         super().save(*args, **kwargs)
+
+    def _build_slug(self):
+        """Monta um slug unico.
+
+        So o nome nao basta: duas marcas vendendo 'Creatina Monohidratada'
+        gerariam o mesmo slug e o banco recusaria a segunda. Quando houver
+        conflito a marca entra no slug; se ainda assim colidir, um numero
+        no fim resolve.
+        """
+        base = slugify(self.name)
+        candidatos = [base]
+        if self.brand_id:
+            candidatos.append(slugify(f'{base}-{self.brand.name}'))
+
+        for candidato in candidatos:
+            if not Product.objects.filter(slug=candidato).exists():
+                return candidato
+
+        raiz = candidatos[-1]
+        numero = 2
+        while Product.objects.filter(slug=f'{raiz}-{numero}').exists():
+            numero += 1
+        return f'{raiz}-{numero}'
+
+    @property
+    def active_variants(self):
+        """Usa a lista ja carregada quando houver prefetch, evitando N+1."""
+        return [v for v in self.variants.all() if v.is_active]
+
+    @property
+    def current_price(self):
+        """Menor preco vigente entre as variacoes - o "a partir de" da vitrine."""
+        precos = [v.current_price for v in self.active_variants]
+        return min(precos) if precos else None
+
+    @property
+    def max_price(self):
+        precos = [v.current_price for v in self.active_variants]
+        return max(precos) if precos else None
+
+    @property
+    def has_price_range(self):
+        """True quando as variacoes tem precos diferentes entre si."""
+        return self.current_price is not None and self.current_price != self.max_price
+
+    @property
+    def in_stock(self):
+        return any(v.stock_quantity > 0 for v in self.active_variants)
+
+    @property
+    def variant_count(self):
+        return len(self.active_variants)
+
+    def __str__(self):
+        return self.name
+
+
+class ProductVariant(models.Model):
+    """Uma opcao comprável de um produto: o sabor e o tamanho que vao ao carrinho."""
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='variants')
+    flavor = models.CharField(max_length=100, blank=True)
+    weight_grams = models.PositiveIntegerField(null=True, blank=True, help_text='Peso líquido em gramas')
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+    promotional_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    stock_quantity = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    position = models.PositiveSmallIntegerField(default=0, help_text='Ordem de exibição')
+
+    class Meta:
+        ordering = ['position', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['product', 'flavor', 'weight_grams'],
+                name='variacao_unica_por_produto',
+            )
+        ]
 
     @property
     def current_price(self):
         return self.promotional_price if self.promotional_price else self.price
 
     @property
+    def is_on_sale(self):
+        return self.promotional_price is not None
+
+    @property
     def in_stock(self):
         return self.stock_quantity > 0
 
+    @property
+    def label(self):
+        """Como a variacao aparece no seletor e no carrinho."""
+        partes = [self.flavor] if self.flavor else []
+        if self.weight_grams:
+            partes.append(f'{self.weight_grams}g')
+        return ' · '.join(partes) if partes else 'Padrão'
+
     def __str__(self):
-        return self.name
+        return f'{self.product.name} ({self.label})'
 
 
 class ProductImage(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='images')
+    # Preenchido quando a imagem e daquele sabor especifico: assim trocar de
+    # sabor no seletor troca a foto. Nulo = imagem que serve ao produto inteiro.
+    variant = models.ForeignKey(
+        ProductVariant, on_delete=models.CASCADE, related_name='images', null=True, blank=True
+    )
     image = models.ImageField(upload_to='products/')
     is_primary = models.BooleanField(default=False)
     order = models.PositiveSmallIntegerField(default=0)

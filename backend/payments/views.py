@@ -20,7 +20,12 @@ class CreatePreferenceView(APIView):
         except Order.DoesNotExist:
             return Response({'detail': 'Pedido não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
 
-        preference = services.create_preference(order)
+        try:
+            preference = services.create_preference(order)
+        except services.PaymentGatewayError as exc:
+            # O pedido ja existe e continua pendente: o cliente pode tentar pagar
+            # de novo sem refazer a compra.
+            return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
         payment, _ = Payment.objects.update_or_create(
             order=order,
@@ -47,7 +52,13 @@ class WebhookView(APIView):
         topic = request.query_params.get('type') or request.data.get('type')
 
         if topic == 'payment' and payment_id:
-            payment_data = services.get_payment(payment_id)
+            try:
+                payment_data = services.get_payment(payment_id)
+            except services.PaymentGatewayError:
+                # 502 (em vez de 500 com traceback) sinaliza ao Mercado Pago que
+                # ele deve reenviar a notificacao mais tarde.
+                return Response(status=status.HTTP_502_BAD_GATEWAY)
+
             order_id = payment_data.get('external_reference')
             try:
                 payment = Payment.objects.get(order_id=order_id)

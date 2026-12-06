@@ -27,8 +27,8 @@ export function CartProvider({ children }) {
     refreshCart();
   }, [refreshCart]);
 
-  async function addItem(productId, quantity = 1) {
-    const data = await cartApi.addCartItem(productId, quantity);
+  async function addItem(variantId, quantity = 1) {
+    const data = await cartApi.addCartItem(variantId, quantity);
     setCart(data);
   }
 

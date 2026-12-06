@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
-from catalog.models import Product
+from catalog.models import ProductVariant
 
 
 class Customer(models.Model):
@@ -51,18 +51,20 @@ class Cart(models.Model):
 
 class CartItem(models.Model):
     cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name='items')
-    product = models.ForeignKey(Product, on_delete=models.CASCADE)
+    # Aponta para a variacao, nao para o produto: e a variacao que tem preco e
+    # estoque. Dois sabores do mesmo whey sao duas linhas distintas do carrinho.
+    variant = models.ForeignKey(ProductVariant, on_delete=models.CASCADE, related_name='cart_items')
     quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
 
     class Meta:
-        unique_together = ['cart', 'product']
+        unique_together = ['cart', 'variant']
 
     @property
     def subtotal(self):
-        return self.product.current_price * self.quantity
+        return self.variant.current_price * self.quantity
 
     def __str__(self):
-        return f'{self.quantity}x {self.product.name}'
+        return f'{self.quantity}x {self.variant}'
 
 
 class Order(models.Model):
@@ -90,13 +92,17 @@ class Order(models.Model):
 
 class OrderItem(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
-    product = models.ForeignKey(Product, on_delete=models.PROTECT)
+    variant = models.ForeignKey(ProductVariant, on_delete=models.PROTECT, related_name='order_items')
     quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    # Nome e variacao congelados no momento da compra. Sem isto, renomear ou
+    # remover um sabor reescreveria o historico de quem ja comprou.
+    product_name = models.CharField(max_length=200, blank=True)
+    variant_label = models.CharField(max_length=120, blank=True)
 
     @property
     def subtotal(self):
         return self.unit_price * self.quantity
 
     def __str__(self):
-        return f'{self.quantity}x {self.product.name}'
+        return f'{self.quantity}x {self.product_name or self.variant}'

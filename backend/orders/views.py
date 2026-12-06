@@ -29,6 +29,16 @@ class AddressViewSet(viewsets.ModelViewSet):
         serializer.save(customer=self.request.user.customer)
 
 
+def serializar_carrinho(cart, request):
+    """Sem o request no contexto, a URL da imagem sai relativa ('/media/...').
+
+    O frontend roda em outra porta, entao um caminho relativo apontaria para o
+    servidor do Vite, que nao serve a pasta de midia. O contexto faz o
+    serializer devolver a URL absoluta do backend.
+    """
+    return CartSerializer(cart, context={'request': request}).data
+
+
 class CartView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -38,7 +48,7 @@ class CartView(APIView):
 
     def get(self, request):
         cart = self.get_cart(request)
-        return Response(CartSerializer(cart).data)
+        return Response(serializar_carrinho(cart, request))
 
 
 class CartItemView(APIView):
@@ -48,17 +58,17 @@ class CartItemView(APIView):
         cart, _ = Cart.objects.get_or_create(user=request.user)
         serializer = CartItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        product = serializer.validated_data['product']
+        variant = serializer.validated_data['variant']
         quantity = serializer.validated_data.get('quantity', 1)
 
         item, created = CartItem.objects.get_or_create(
-            cart=cart, product=product, defaults={'quantity': quantity}
+            cart=cart, variant=variant, defaults={'quantity': quantity}
         )
         if not created:
             item.quantity += quantity
             item.save(update_fields=['quantity'])
 
-        return Response(CartSerializer(cart).data, status=status.HTTP_201_CREATED)
+        return Response(serializar_carrinho(cart, request), status=status.HTTP_201_CREATED)
 
     def patch(self, request, item_id):
         cart, _ = Cart.objects.get_or_create(user=request.user)
@@ -73,12 +83,12 @@ class CartItemView(APIView):
 
         item.quantity = int(quantity)
         item.save(update_fields=['quantity'])
-        return Response(CartSerializer(cart).data)
+        return Response(serializar_carrinho(cart, request))
 
     def delete(self, request, item_id):
         cart, _ = Cart.objects.get_or_create(user=request.user)
         cart.items.filter(pk=item_id).delete()
-        return Response(CartSerializer(cart).data)
+        return Response(serializar_carrinho(cart, request))
 
 
 class OrderViewSet(
