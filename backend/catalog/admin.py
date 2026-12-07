@@ -1,6 +1,12 @@
 from django.contrib import admin
 
-from .models import Brand, Category, Product, ProductImage, ProductVariant
+from .models import Brand, Category, NutritionFact, Product, ProductImage, ProductVariant
+
+
+class NutritionFactInline(admin.TabularInline):
+    model = NutritionFact
+    extra = 3
+    fields = ['position', 'name', 'amount', 'daily_value']
 
 
 class ProductVariantInline(admin.TabularInline):
@@ -38,7 +44,19 @@ class ProductAdmin(admin.ModelAdmin):
     search_fields = ['name', 'variants__flavor', 'brand__name']
     list_editable = ['is_active']
     prepopulated_fields = {'slug': ('name',)}
-    inlines = [ProductVariantInline, ProductImageInline]
+    inlines = [ProductVariantInline, NutritionFactInline, ProductImageInline]
+
+    fieldsets = [
+        (None, {
+            'fields': ['name', 'slug', 'category', 'brand', 'product_type',
+                       'description', 'is_active'],
+        }),
+        ('Informações do rótulo', {
+            'fields': ['serving_size', 'serving_grams', 'usage_instructions',
+                       'ingredients', 'warnings'],
+            'description': 'Aparecem nas abas da página do produto.',
+        }),
+    ]
 
     def get_queryset(self, request):
         # As colunas abaixo leem todas as variacoes de cada linha: sem o

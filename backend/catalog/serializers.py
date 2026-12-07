@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Brand, Category, Product, ProductImage, ProductVariant
+from .models import Brand, Category, NutritionFact, Product, ProductImage, ProductVariant
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -29,11 +29,19 @@ def _url_absoluta(imagem, context):
     return request.build_absolute_uri(url) if request else url
 
 
+class NutritionFactSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = NutritionFact
+        fields = ['id', 'name', 'amount', 'daily_value']
+
+
 class ProductVariantSerializer(serializers.ModelSerializer):
     current_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     in_stock = serializers.BooleanField(read_only=True)
     is_on_sale = serializers.BooleanField(read_only=True)
     label = serializers.CharField(read_only=True)
+    # Quantas doses o tamanho rende; null quando não dá para calcular.
+    servings = serializers.IntegerField(read_only=True)
     image = serializers.SerializerMethodField()
 
     class Meta:
@@ -41,7 +49,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'flavor', 'weight_grams', 'price', 'promotional_price',
             'current_price', 'stock_quantity', 'in_stock', 'is_on_sale',
-            'label', 'image',
+            'label', 'servings', 'image',
         ]
 
     def get_image(self, obj):
@@ -95,6 +103,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     brand = BrandSerializer(read_only=True)
     variants = ProductVariantSerializer(many=True, read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
+    nutrition_facts = NutritionFactSerializer(many=True, read_only=True)
     current_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     max_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     has_price_range = serializers.BooleanField(read_only=True)
@@ -104,6 +113,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         model = Product
         fields = [
             'id', 'name', 'slug', 'category', 'brand', 'product_type',
-            'description', 'current_price', 'max_price', 'has_price_range',
+            'description', 'usage_instructions', 'ingredients', 'warnings',
+            'serving_size', 'nutrition_facts',
+            'current_price', 'max_price', 'has_price_range',
             'in_stock', 'variants', 'images', 'created_at',
         ]

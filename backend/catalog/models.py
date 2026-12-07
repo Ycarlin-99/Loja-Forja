@@ -62,6 +62,30 @@ class Product(models.Model):
     slug = models.SlugField(max_length=220, unique=True, blank=True)
     product_type = models.CharField(max_length=20, choices=ProductType.choices, default=ProductType.OTHER)
     description = models.TextField(blank=True)
+
+    # Informacoes de rotulo. Ficam no produto, e nao na variacao: sabores
+    # diferentes do mesmo whey variam pouco, e lojas publicam uma tabela so.
+    usage_instructions = models.TextField(
+        blank=True, verbose_name='Modo de uso',
+        help_text='Como tomar: quantidade, momento e forma de preparo.',
+    )
+    ingredients = models.TextField(
+        blank=True, verbose_name='Ingredientes',
+        help_text='Composicao, como aparece no rotulo.',
+    )
+    warnings = models.TextField(
+        blank=True, verbose_name='Advertências',
+        help_text='Alergenicos, contraindicacoes e avisos obrigatorios.',
+    )
+    serving_size = models.CharField(
+        max_length=80, blank=True, verbose_name='Porção',
+        help_text='Como a porcao aparece no rotulo. Ex.: 30 g (1 scoop).',
+    )
+    serving_grams = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name='Porção em gramas',
+        help_text='Opcional. Preenchido, calcula quantas doses rendem em cada tamanho.',
+    )
+
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -164,6 +188,19 @@ class ProductVariant(models.Model):
         return self.stock_quantity > 0
 
     @property
+    def servings(self):
+        """Quantas doses o tamanho rende, quando da para calcular.
+
+        Depende do peso, que e da variacao, e da porcao, que e do produto -
+        por isso o calculo mora aqui e nao no Product: 900 g e 1,8 kg do mesmo
+        whey rendem numeros diferentes.
+        """
+        porcao = self.product.serving_grams
+        if not porcao or not self.weight_grams:
+            return None
+        return self.weight_grams // porcao
+
+    @property
     def label(self):
         """Como a variacao aparece no seletor e no carrinho."""
         partes = [self.flavor] if self.flavor else []
@@ -173,6 +210,43 @@ class ProductVariant(models.Model):
 
     def __str__(self):
         return f'{self.product.name} ({self.label})'
+
+
+class NutritionFact(models.Model):
+    """Uma linha da tabela nutricional.
+
+    `amount` e `daily_value` sao texto, nao numero, porque a unidade muda de
+    linha para linha ("24 g", "120 mg", "350 kcal") e o rotulo usa marcacoes
+    que numero nenhum representa, como "**" para valor diario nao estabelecido.
+    A tabela existe para ser lida, nao para ser somada.
+    """
+
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name='nutrition_facts'
+    )
+    name = models.CharField(max_length=80, verbose_name='Nutriente')
+    amount = models.CharField(
+        max_length=40, verbose_name='Quantidade por porção',
+        help_text='Com a unidade. Ex.: 24 g, 120 mg, 350 kcal.',
+    )
+    daily_value = models.CharField(
+        max_length=20, blank=True, verbose_name='%VD',
+        help_text='Percentual do valor diário. Use ** quando não estabelecido.',
+    )
+    position = models.PositiveSmallIntegerField(default=0, verbose_name='Ordem')
+
+    class Meta:
+        ordering = ['position', 'id']
+        verbose_name = 'informação nutricional'
+        verbose_name_plural = 'tabela nutricional'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['product', 'name'], name='nutriente_unico_por_produto'
+            )
+        ]
+
+    def __str__(self):
+        return f'{self.name}: {self.amount}'
 
 
 class ProductImage(models.Model):

@@ -9,6 +9,7 @@ export default function ProductDetail() {
   const [product, setProduct] = useState(null);
   const [variantId, setVariantId] = useState(null);
   const [quantity, setQuantity] = useState(1);
+  const [aba, setAba] = useState('uso');
   const [message, setMessage] = useState('');
   const [erro, setErro] = useState('');
   const { isAuthenticated } = useAuth();
@@ -123,6 +124,9 @@ export default function ProductDetail() {
               : temVariasOpcoes
                 ? 'Esta opção está esgotada'
                 : 'Fora de estoque'}
+            {/* Rende quantas doses: ajuda a comparar tamanhos, porque o pote
+                maior quase nunca custa o dobro do menor. */}
+            {variant.servings && ` · rende ${variant.servings} doses`}
           </p>
         )}
 
@@ -143,6 +147,93 @@ export default function ProductDetail() {
         {message && <p className="success-message">{message}</p>}
         {erro && <p className="error-message">{erro}</p>}
       </div>
+
+      <FichaDoProduto produto={product} abaAtiva={aba} aoTrocarAba={setAba} />
     </div>
+  );
+}
+
+// Só entram as abas que têm conteúdo: um produto sem tabela nutricional
+// cadastrada não deve mostrar uma aba vazia.
+function abasDisponiveis(produto) {
+  const abas = [];
+  if (produto.usage_instructions) abas.push({ id: 'uso', titulo: 'Modo de uso' });
+  if (produto.nutrition_facts?.length) {
+    abas.push({ id: 'tabela', titulo: 'Tabela nutricional' });
+  }
+  if (produto.ingredients) abas.push({ id: 'ingredientes', titulo: 'Ingredientes' });
+  if (produto.warnings) abas.push({ id: 'avisos', titulo: 'Advertências' });
+  return abas;
+}
+
+function FichaDoProduto({ produto, abaAtiva, aoTrocarAba }) {
+  const abas = abasDisponiveis(produto);
+  if (!abas.length) return null;
+
+  // Se a aba guardada no estado não existe neste produto, cai na primeira.
+  const atual = abas.some((a) => a.id === abaAtiva) ? abaAtiva : abas[0].id;
+
+  return (
+    <section className="ficha">
+      <div className="ficha-abas" role="tablist" aria-label="Informações do produto">
+        {abas.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            role="tab"
+            id={`aba-${a.id}`}
+            aria-selected={a.id === atual}
+            aria-controls={`painel-${a.id}`}
+            className={`ficha-aba ${a.id === atual ? 'ficha-aba-ativa' : ''}`}
+            onClick={() => aoTrocarAba(a.id)}
+          >
+            {a.titulo}
+          </button>
+        ))}
+      </div>
+
+      <div
+        className="ficha-painel"
+        role="tabpanel"
+        id={`painel-${atual}`}
+        aria-labelledby={`aba-${atual}`}
+      >
+        {atual === 'uso' && <p>{produto.usage_instructions}</p>}
+        {atual === 'ingredientes' && <p>{produto.ingredients}</p>}
+        {atual === 'avisos' && <p>{produto.warnings}</p>}
+
+        {atual === 'tabela' && (
+          <>
+            {produto.serving_size && (
+              <p className="ficha-porcao">
+                Porção: <strong>{produto.serving_size}</strong>
+              </p>
+            )}
+            <table className="tabela-nutricional">
+              <thead>
+                <tr>
+                  <th scope="col">Nutriente</th>
+                  <th scope="col">Quantidade por porção</th>
+                  <th scope="col">%VD</th>
+                </tr>
+              </thead>
+              <tbody>
+                {produto.nutrition_facts.map((linha) => (
+                  <tr key={linha.id}>
+                    <td>{linha.name}</td>
+                    <td>{linha.amount}</td>
+                    <td>{linha.daily_value || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="ficha-nota">
+              %VD = percentual de valores diários com base em uma dieta de 2.000 kcal.
+              ** Valor diário não estabelecido. Confira sempre o rótulo do produto.
+            </p>
+          </>
+        )}
+      </div>
+    </section>
   );
 }

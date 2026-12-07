@@ -10,7 +10,7 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Brand, Category, Product, ProductVariant
+from .models import Brand, Category, NutritionFact, Product, ProductVariant
 
 
 def criar_produto(nome, marca, categoria, variacoes, tipo=Product.ProductType.OTHER):
@@ -170,3 +170,86 @@ class ApiCatalogoTests(BaseCatalogo):
         resposta = self.client.get(self.url)
         nomes = {p['name'] for p in resposta.data['results']}
         self.assertNotIn('Creatina', nomes)
+
+
+class InformacoesDoRotuloTests(BaseCatalogo):
+    """Modo de uso, ingredientes, advertências e tabela nutricional."""
+
+    def setUp(self):
+        self.produto = criar_produto(
+            'Whey', self.growth, self.categoria,
+            [('Chocolate', 900, '129.90', None, 5), ('Chocolate', 1800, '239.90', None, 3)],
+            tipo=Product.ProductType.PROTEIN,
+        )
+        self.produto.serving_size = '30 g (1 scoop)'
+        self.produto.serving_grams = 30
+        self.produto.usage_instructions = 'Dilua 1 porção em 200 ml de água.'
+        self.produto.ingredients = 'Proteína do soro do leite.'
+        self.produto.warnings = 'Contém derivados de leite.'
+        self.produto.save()
+
+        for i, (nome, qtd, vd) in enumerate([
+            ('Valor energético', '120 kcal', '6%'),
+            ('Proteínas', '24 g', '48%'),
+            ('Creatina', '3,0 g', '**'),
+        ]):
+            NutritionFact.objects.create(
+                product=self.produto, name=nome, amount=qtd, daily_value=vd, position=i
+            )
+
+    def detalhe(self):
+        return self.client.get(reverse('product-detail', args=[self.produto.slug])).data
+
+    def test_detalhe_traz_as_informacoes_do_rotulo(self):
+        d = self.detalhe()
+        self.assertEqual(d['serving_size'], '30 g (1 scoop)')
+        self.assertIn('200 ml', d['usage_instructions'])
+        self.assertIn('soro do leite', d['ingredients'])
+        self.assertIn('leite', d['warnings'])
+
+    def test_tabela_vem_na_ordem_cadastrada(self):
+        d = self.detalhe()
+        nomes = [linha['name'] for linha in d['nutrition_facts']]
+        self.assertEqual(nomes, ['Valor energético', 'Proteínas', 'Creatina'])
+
+    def test_valor_diario_nao_estabelecido_passa_como_texto(self):
+        """O rótulo usa ** quando não há %VD; número nenhum representa isso."""
+        d = self.detalhe()
+        creatina = next(l for l in d['nutrition_facts'] if l['name'] == 'Creatina')
+        self.assertEqual(creatina['daily_value'], '**')
+
+    def test_rendimento_por_tamanho(self):
+        """900 g e 1,8 kg do mesmo produto rendem números diferentes."""
+        variacoes = {v['weight_grams']: v['servings'] for v in self.detalhe()['variants']}
+        self.assertEqual(variacoes[900], 30)
+        self.assertEqual(variacoes[1800], 60)
+
+    def test_sem_porcao_em_gramas_nao_calcula_rendimento(self):
+        self.produto.serving_grams = None
+        self.produto.save()
+        for variacao in self.detalhe()['variants']:
+            self.assertIsNone(variacao['servings'])
+
+    def test_produto_sem_informacoes_responde_com_campos_vazios(self):
+        """A página precisa saber esconder as abas, não quebrar."""
+        simples = criar_produto('Sem ficha', self.max_t, self.categoria, [
+            ('', None, '10.00', None, 1),
+        ])
+        d = self.client.get(reverse('product-detail', args=[simples.slug])).data
+
+        self.assertEqual(d['usage_instructions'], '')
+        self.assertEqual(d['nutrition_facts'], [])
+
+    def test_mesmo_nutriente_nao_pode_repetir_no_produto(self):
+        from django.db import IntegrityError
+
+        with self.assertRaises(IntegrityError):
+            NutritionFact.objects.create(
+                product=self.produto, name='Proteínas', amount='99 g'
+            )
+
+    def test_listagem_nao_carrega_a_ficha(self):
+        """O card não usa esses campos; mandá-los inflaria a vitrine inteira."""
+        item = self.client.get(reverse('product-list')).data['results'][0]
+        self.assertNotIn('nutrition_facts', item)
+        self.assertNotIn('usage_instructions', item)

@@ -327,6 +327,107 @@
   gap: 2.5rem;
 }
 
+/* ---------- ficha do produto (abas) ---------- */
+/* Ocupa a largura inteira abaixo das duas colunas: a tabela nutricional fica
+   ilegível espremida em meia tela. */
+.ficha {
+  grid-column: 1 / -1;
+  margin-top: 1rem;
+}
+
+.ficha-abas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.ficha-aba {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0.7rem 1rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin-bottom: -1px;
+}
+
+.ficha-aba:hover {
+  color: var(--text);
+}
+
+.ficha-aba-ativa,
+.ficha-aba-ativa:hover {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.ficha-painel {
+  padding: 1.25rem 0;
+  max-width: 70ch;
+  line-height: 1.6;
+}
+
+.ficha-painel p {
+  margin: 0;
+  color: var(--text);
+}
+
+.ficha-porcao {
+  color: var(--muted) !important;
+  font-size: 0.9rem;
+  margin-bottom: 0.75rem !important;
+}
+
+.tabela-nutricional {
+  width: 100%;
+  max-width: 480px;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.tabela-nutricional th,
+.tabela-nutricional td {
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.tabela-nutricional th {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.tabela-nutricional td:nth-child(2),
+.tabela-nutricional td:nth-child(3),
+.tabela-nutricional th:nth-child(2),
+.tabela-nutricional th:nth-child(3) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tabela-nutricional tbody tr:first-child td {
+  font-weight: 600;
+}
+
+.ficha-nota {
+  color: var(--muted) !important;
+  font-size: 0.78rem;
+  margin-top: 0.8rem !important;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .product-detail {
+    grid-template-columns: 1fr;
+  }
+}
+
 .product-detail-images img {
   width: 100%;
   border-radius: 10px;

@@ -132,10 +132,17 @@ pip install -r requirements.txt
    python manage.py createsuperuser
    python manage.py seed_catalog         # categorias, marcas, produtos e variações
    python manage.py seed_product_images  # ilustrações geradas com Pillow
+   python manage.py seed_product_info    # modo de uso e tabela nutricional
    ```
    `seed_product_images` desenha um pote/frasco por variação, com a cor puxando
    para o sabor. São imagens de desenvolvimento: `backend/media/` não vai para o
    Git. Use `--force` para refazer as que já existem.
+
+   > **`seed_product_info` gera dados ILUSTRATIVOS.** São valores típicos por
+   > *tipo* de suplemento, não os números reais dos produtos das marcas citadas.
+   > Substitua pelos dados do rótulo — no admin ou editando o comando — antes de
+   > usar a loja para valer. Tabela nutricional inventada informa errado quem
+   > compra.
 3. Suba o servidor:
    ```bash
    python manage.py runserver
@@ -173,6 +180,21 @@ caminhos no código.
 O carrinho e o pedido apontam para a **variação**, não para o produto. O
 `OrderItem` guarda uma cópia do nome e do rótulo da variação: renomear um
 produto não reescreve o histórico de quem já comprou.
+
+## Informações do produto
+
+Além da descrição, cada produto guarda o que vem no rótulo: **modo de uso**,
+**ingredientes**, **advertências**, a **porção** e a **tabela nutricional**.
+Na página do produto isso vira abas, e só aparece a aba que tem conteúdo.
+
+A tabela fica no `Product`, não na variação: sabores do mesmo produto variam
+pouco e lojas publicam uma tabela só. Cada linha é um `NutritionFact` com
+nutriente, quantidade e %VD — tudo texto, porque a unidade muda de linha para
+linha (`24 g`, `120 mg`, `350 kcal`) e o rótulo usa `**` para valor diário não
+estabelecido.
+
+Preenchendo `serving_grams`, a loja calcula sozinha quantas doses cada tamanho
+rende — é o que deixa comparar o pote de 900 g com o de 1,8 kg.
 
 ## Assistente de IA
 
