@@ -1039,6 +1039,9 @@
 }
 
 /* ---------- assistente de IA ---------- */
+/* Recolhido num círculo com só o ícone, para não ocupar a tela. O texto
+   aparece ao passar o mouse — ou ao chegar pelo teclado, senão quem navega
+   por Tab nunca descobriria o rótulo. */
 .chat-fab {
   position: fixed;
   right: 1.25rem;
@@ -1046,8 +1049,7 @@
   z-index: 40;
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.7rem 1.1rem;
+  padding: 0.85rem;
   border: none;
   border-radius: 999px;
   background: var(--primary);
@@ -1067,6 +1069,34 @@
   width: 1.2rem;
   height: 1.2rem;
   flex-shrink: 0;
+}
+
+/* max-width em vez de display:none porque largura zero é animável e
+   "nenhum" não é — sem isso o rótulo apareceria num salto. */
+.chat-fab span {
+  max-width: 0;
+  margin-left: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width 0.22s ease,
+    margin-left 0.22s ease,
+    opacity 0.16s ease;
+}
+
+.chat-fab:hover span,
+.chat-fab:focus-visible span {
+  max-width: 9rem;
+  margin-left: 0.5rem;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-fab,
+  .chat-fab span {
+    transition: none;
+  }
 }
 
 .chat-panel {
@@ -1311,11 +1341,11 @@
     border-bottom: none;
   }
 
-  .chat-fab span {
-    display: none;
-  }
-
-  .chat-fab {
-    padding: 0.85rem;
+  /* No celular não existe passar o mouse: fica sempre recolhido, e o
+     aria-label do botão é o que descreve a ação. */
+  .chat-fab:hover span {
+    max-width: 0;
+    margin-left: 0;
+    opacity: 0;
   }
 }
