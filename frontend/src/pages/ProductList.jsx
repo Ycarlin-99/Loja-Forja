@@ -1,39 +1,104 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Paginacao from '../components/Paginacao';
 import ProductCard from '../components/ProductCard';
-import { listBrands, listCategories, listProducts } from '../api/products';
+import { listBrands, listCategories, listFlavors, listProducts } from '../api/products';
+import usePageTitle from '../hooks/usePageTitle';
 
-const CAMPOS = ['search', 'category', 'brand', 'ordering', 'in_stock'];
+// Campos que viajam na query string. Categoria e marca ficam de fora porque
+// podem virar caminho (/categoria/creatinas) — são tratados à parte.
+const CAMPOS_QUERY = ['search', 'ordering', 'in_stock', 'flavor'];
+
+/**
+ * Monta a URL da vitrine a partir dos filtros.
+ *
+ * Quando só a categoria (ou só a marca) está ativa, a URL vira caminho:
+ * /categoria/creatinas, que é compartilhável e indexável. Com as duas juntas
+ * não há caminho possível, então ambas voltam para a query string.
+ */
+function montarUrl(filtros) {
+  const { category, brand, ...resto } = filtros;
+  const query = new URLSearchParams(
+    Object.entries(resto).filter(([, valor]) => valor)
+  );
+
+  let base = '/';
+  if (category && !brand) {
+    base = `/categoria/${category}`;
+  } else if (brand && !category) {
+    base = `/marca/${brand}`;
+  } else {
+    if (category) query.set('category', category);
+    if (brand) query.set('brand', brand);
+  }
+
+  const busca = query.toString();
+  return busca ? `${base}?${busca}` : base;
+}
 
 export default function ProductList() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [brands, setBrands] = useState([]);
+  const [flavors, setFlavors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);
   const [totalPaginas, setTotalPaginas] = useState(1);
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  const { slug } = useParams();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+
+  const porCategoria = pathname.startsWith('/categoria/');
+  const porMarca = pathname.startsWith('/marca/');
 
   // Os filtros moram na URL, nao no estado do componente. Assim um link de
   // categoria (do rodape, de um menu ou colado por outra pessoa) ja abre a
   // vitrine filtrada, e a busca pode ser compartilhada ou salva nos favoritos.
-  const filters = Object.fromEntries(CAMPOS.map((campo) => [campo, searchParams.get(campo) ?? '']));
-  const temFiltro = CAMPOS.some((campo) => filters[campo]);
+  const filters = {
+    ...Object.fromEntries(
+      CAMPOS_QUERY.map((campo) => [campo, searchParams.get(campo) ?? ''])
+    ),
+    category: porCategoria ? slug : searchParams.get('category') ?? '',
+    brand: porMarca ? slug : searchParams.get('brand') ?? '',
+  };
+  const temFiltro = Object.values(filters).some(Boolean);
   const paginaAtual = Number(searchParams.get('page') ?? 1);
 
+  const categoriaAtual = categories.find((c) => c.slug === filters.category);
+  const marcaAtual = brands.find((b) => b.slug === filters.brand);
+
+  // Título por página: sem isto, produto, carrinho e vitrine filtrada ficam
+  // todos chamados "Loja Forja" na aba e no link compartilhado.
+  let titulo = null;
+  if (categoriaAtual) titulo = categoriaAtual.name;
+  else if (marcaAtual) titulo = marcaAtual.name;
+  else if (filters.search) titulo = `Busca: ${filters.search}`;
+  usePageTitle(
+    titulo,
+    categoriaAtual?.description || (titulo ? `${titulo} na Loja Forja.` : null)
+  );
+
   useEffect(() => {
-    listCategories().then((data) => setCategories(data.results ?? data));
-    listBrands().then((data) => setBrands(data.results ?? data));
+    listCategories().then((d) => setCategories(d.results ?? d)).catch(() => {});
+    listBrands().then((d) => setBrands(d.results ?? d)).catch(() => {});
+    listFlavors().then(setFlavors).catch(() => setFlavors([]));
   }, []);
 
   useEffect(() => {
     setLoading(true);
     const params = {};
-    for (const campo of CAMPOS) {
+    for (const campo of CAMPOS_QUERY) {
       const valor = searchParams.get(campo);
       if (valor) params[campo] = valor;
     }
+    // Recalculados aqui a partir das mesmas fontes do efeito (rota e query),
+    // em vez de lidos de `filters`: assim a lista de dependências fica
+    // honesta, sem precisar silenciar o lint.
+    const categoria = porCategoria ? slug : searchParams.get('category');
+    const marca = porMarca ? slug : searchParams.get('brand');
+    if (categoria) params.category = categoria;
+    if (marca) params.brand = marca;
     const pagina = searchParams.get('page');
     if (pagina) params.page = pagina;
 
@@ -54,35 +119,29 @@ export default function ProductList() {
         setTotalPaginas(1);
       })
       .finally(() => setLoading(false));
-  }, [searchParams]);
+  }, [searchParams, porCategoria, porMarca, slug]);
 
-  function handleChange(field, value) {
-    const proximos = { ...filters, [field]: value };
-    // Reconstruir a partir de `filters` descarta o `page`: ao trocar de filtro
-    // a busca volta para a primeira pagina, senao continuar na pagina 3 de um
-    // resultado novo costuma cair numa lista vazia.
-    // replace evita encher o historico a cada tecla digitada na busca; os links
-    // de categoria continuam navegaveis normalmente porque sao <Link>.
-    setSearchParams(
-      Object.fromEntries(Object.entries(proximos).filter(([, valor]) => valor)),
-      { replace: true }
-    );
+  function handleChange(campo, valor) {
+    // Trocar de filtro volta para a primeira página: continuar na página 3 de
+    // um resultado novo costuma cair numa lista vazia.
+    navigate(montarUrl({ ...filters, [campo]: valor }), { replace: true });
   }
 
   function irParaPagina(numero) {
-    const proximos = Object.fromEntries(
-      Object.entries(filters).filter(([, valor]) => valor)
-    );
-    if (numero > 1) proximos.page = String(numero);
-    // Sem replace: trocar de pagina entra no historico, entao o botao voltar
+    const url = montarUrl(filters);
+    const separador = url.includes('?') ? '&' : '?';
+    // Sem replace: trocar de página entra no histórico, então o botão voltar
     // do navegador faz o que a pessoa espera.
-    setSearchParams(proximos);
+    navigate(numero > 1 ? `${url}${separador}page=${numero}` : url);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   return (
     <div>
-      <h1>Suplementos</h1>
+      <h1>{categoriaAtual?.name ?? marcaAtual?.name ?? 'Suplementos'}</h1>
+      {categoriaAtual?.description && (
+        <p className="vitrine-descricao">{categoriaAtual.description}</p>
+      )}
 
       <div className="filters">
         <input
@@ -103,6 +162,14 @@ export default function ProductList() {
             <option key={brand.id} value={brand.slug}>{brand.name}</option>
           ))}
         </select>
+        {flavors.length > 0 && (
+          <select value={filters.flavor} onChange={(e) => handleChange('flavor', e.target.value)}>
+            <option value="">Todos os sabores</option>
+            {flavors.map((sabor) => (
+              <option key={sabor} value={sabor}>{sabor}</option>
+            ))}
+          </select>
+        )}
         <select value={filters.ordering} onChange={(e) => handleChange('ordering', e.target.value)}>
           <option value="">Ordenar por</option>
           <option value="effective_price">Menor preço</option>
@@ -118,7 +185,7 @@ export default function ProductList() {
           Só em estoque
         </label>
         {temFiltro && (
-          <button type="button" className="limpar-filtros" onClick={() => setSearchParams({}, { replace: true })}>
+          <button type="button" className="limpar-filtros" onClick={() => navigate('/')}>
             Limpar filtros
           </button>
         )}

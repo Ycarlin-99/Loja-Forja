@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils.text import slugify
 
@@ -210,6 +212,51 @@ class ProductVariant(models.Model):
 
     def __str__(self):
         return f'{self.product.name} ({self.label})'
+
+
+class Review(models.Model):
+    """Avaliação de um produto por um cliente.
+
+    Aponta para o usuário, e não para Customer, de propósito: Customer mora em
+    orders, que já importa catalog. A volta criaria importação circular.
+    """
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='reviews')
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='reviews'
+    )
+    rating = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+        verbose_name='Nota',
+    )
+    title = models.CharField(max_length=120, blank=True, verbose_name='Título')
+    comment = models.TextField(verbose_name='Comentário')
+    # Gravado na criação, não calculado na leitura: se a pessoa cancelar o
+    # pedido depois, a avaliação continua sendo de quem comprou de fato.
+    verified_purchase = models.BooleanField(
+        default=False, verbose_name='Compra verificada'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'avaliação'
+        verbose_name_plural = 'avaliações'
+        constraints = [
+            # Uma avaliação por pessoa por produto: sem isso, dá para inflar a
+            # nota de um produto repetindo o envio.
+            models.UniqueConstraint(
+                fields=['product', 'user'], name='avaliacao_unica_por_pessoa'
+            )
+        ]
+
+    @property
+    def author_name(self):
+        """Primeiro nome, ou o usuário. Sobrenome e e-mail não vão para a tela."""
+        return self.user.first_name or self.user.get_username()
+
+    def __str__(self):
+        return f'{self.rating}/5 em {self.product.name}'
 
 
 class NutritionFact(models.Model):

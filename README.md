@@ -133,6 +133,7 @@ pip install -r requirements.txt
    python manage.py seed_catalog         # categorias, marcas, produtos e variações
    python manage.py seed_product_images  # ilustrações geradas com Pillow
    python manage.py seed_product_info    # modo de uso e tabela nutricional
+   python manage.py seed_reviews         # avaliações de exemplo (opcional)
    ```
    `seed_product_images` desenha um pote/frasco por variação, com a cor puxando
    para o sabor. São imagens de desenvolvimento: `backend/media/` não vai para o
@@ -143,6 +144,10 @@ pip install -r requirements.txt
    > Substitua pelos dados do rótulo — no admin ou editando o comando — antes de
    > usar a loja para valer. Tabela nutricional inventada informa errado quem
    > compra.
+
+   > **`seed_reviews` cria avaliações INVENTADAS**, de usuários de teste
+   > (`*.demo`). Apague com `python manage.py seed_reviews --limpar` antes de
+   > publicar: avaliação falsa é propaganda enganosa, não dado de teste.
 3. Suba o servidor:
    ```bash
    python manage.py runserver
@@ -162,13 +167,29 @@ npm run dev
 ## Testes
 
 ```bash
-cd backend
-python manage.py test
+cd backend && python manage.py test     # 77 testes
+cd frontend && npm test                 # 21 testes
 ```
 
-Cobrem o que dói quando quebra em silêncio: estoque saindo errado, pedido de uma
-conta aparecendo para outra, endereço do histórico mudando sozinho, e o preço
-promocional sendo ignorado na ordenação e no filtro.
+O backend cobre o que dói quando quebra em silêncio: estoque saindo errado,
+pedido de uma conta aparecendo para outra, endereço do histórico mudando
+sozinho, preço promocional ignorado na ordenação, e a média de avaliações
+corrompendo o preço mínimo por multiplicação de linhas no SQL.
+
+O frontend cobre os componentes que decidem o que a pessoa vê: card de produto,
+estrelas, paginação e o limite de erro.
+
+## Avaliações
+
+Uma avaliação por pessoa por produto, com nota de 1 a 5 e comentário. Quem já
+tem um pedido não cancelado com aquele produto ganha o selo **compra
+verificada**, gravado no momento do envio — cancelar o pedido depois não apaga
+o fato de ter comprado.
+
+A média e a contagem chegam ao produto por **subconsulta**, não por mais um
+`annotate`. Agregar avaliações e variações na mesma query multiplicaria as
+linhas (2 variações × 3 avaliações = 6) e estragaria em silêncio tanto a
+contagem quanto o preço mínimo. Há um teste cobrindo exatamente isso.
 
 ## Produtos com variações
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createAddress, createOrder, createPaymentPreference, listAddresses } from '../api/orders';
 import { useCart } from '../context/CartContext';
+import usePageTitle from '../hooks/usePageTitle';
 
 const emptyAddress = {
   recipient_name: '', zip_code: '', street: '', number: '',
@@ -9,6 +10,7 @@ const emptyAddress = {
 };
 
 export default function Checkout() {
+  usePageTitle('Finalizar compra');
   const { cart, refreshCart } = useCart();
   const [addresses, setAddresses] = useState([]);
   const [selectedAddress, setSelectedAddress] = useState('');

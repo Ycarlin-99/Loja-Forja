@@ -3,6 +3,8 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from catalog.views import FlavorListView
+
 from .api import api_root, router
 
 admin.site.site_header = 'Loja Forja - Administração'
@@ -14,6 +16,7 @@ urlpatterns = [
 
     # O índice vem antes do roteador para responder em /api/.
     path('api/', api_root, name='api-root'),
+    path('api/flavors/', FlavorListView.as_view(), name='flavor-list'),
     path('api/', include(router.urls)),
 
     # Rotas que não são ViewSet: autenticação e carrinho.

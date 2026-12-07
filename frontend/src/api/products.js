@@ -19,3 +19,25 @@ export async function listBrands() {
   const { data } = await apiClient.get('/brands/');
   return data;
 }
+
+// Sabores em uso no catálogo, para o filtro da vitrine.
+export async function listFlavors() {
+  const { data } = await apiClient.get('/flavors/');
+  return data;
+}
+
+// Produtos parecidos, para o fim da página de produto.
+export async function listRelated(slug) {
+  const { data } = await apiClient.get(`/products/${slug}/relacionados/`);
+  return data;
+}
+
+export async function listReviews(slug) {
+  const { data } = await apiClient.get(`/products/${slug}/avaliacoes/`);
+  return data;
+}
+
+export async function createReview(slug, payload) {
+  const { data } = await apiClient.post(`/products/${slug}/avaliacoes/`, payload);
+  return data;
+}

@@ -53,7 +53,7 @@ export default function Footer() {
           <nav className="footer-col" aria-labelledby="rodape-categorias">
             <h2 id="rodape-categorias">Categorias</h2>
             {categories.map((cat) => (
-              <Link key={cat.id} to={`/?category=${cat.slug}`}>{cat.name}</Link>
+              <Link key={cat.id} to={`/categoria/${cat.slug}`}>{cat.name}</Link>
             ))}
           </nav>
         )}
@@ -62,7 +62,7 @@ export default function Footer() {
           <nav className="footer-col" aria-labelledby="rodape-marcas">
             <h2 id="rodape-marcas">Marcas</h2>
             {brands.map((brand) => (
-              <Link key={brand.id} to={`/?brand=${brand.slug}`}>{brand.name}</Link>
+              <Link key={brand.id} to={`/marca/${brand.slug}`}>{brand.name}</Link>
             ))}
           </nav>
         )}

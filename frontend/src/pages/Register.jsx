@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import usePageTitle from '../hooks/usePageTitle';
 
 const emptyForm = {
   username: '', email: '', password: '', first_name: '', last_name: '',
@@ -17,6 +18,7 @@ function formatarCpf(valor) {
 }
 
 export default function Register() {
+  usePageTitle('Criar conta');
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
   const { register } = useAuth();

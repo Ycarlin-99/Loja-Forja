@@ -16,7 +16,12 @@ from rest_framework.response import Response
 from rest_framework.reverse import reverse
 from rest_framework.routers import SimpleRouter
 
-from catalog.views import BrandViewSet, CategoryViewSet, ProductViewSet
+from catalog.views import (
+    BrandViewSet,
+    CategoryViewSet,
+    FlavorListView,
+    ProductViewSet,
+)
 from orders.views import AddressViewSet, OrderViewSet
 
 # SimpleRouter em vez de DefaultRouter: o índice é o api_root abaixo, e assim a
@@ -45,6 +50,7 @@ def api_root(request, format=None):
         'products': url('product-list'),
         'categories': url('category-list'),
         'brands': url('brand-list'),
+        'flavors': url('flavor-list'),
 
         # Conta.
         'register': url('register'),

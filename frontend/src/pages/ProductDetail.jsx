@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { getProduct } from '../api/products';
+import Avaliacoes from '../components/Avaliacoes';
+import Estrelas from '../components/Estrelas';
+import ProductCard from '../components/ProductCard';
+import { getProduct, listRelated } from '../api/products';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import usePageTitle from '../hooks/usePageTitle';
 
 export default function ProductDetail() {
   const { slug } = useParams();
   const [product, setProduct] = useState(null);
+  const [relacionados, setRelacionados] = useState([]);
   const [variantId, setVariantId] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [aba, setAba] = useState('uso');
@@ -18,6 +23,7 @@ export default function ProductDetail() {
 
   useEffect(() => {
     setProduct(null);
+    setRelacionados([]);
     setVariantId(null);
     setMessage('');
     setErro('');
@@ -28,11 +34,19 @@ export default function ProductDetail() {
       const disponivel = dados.variants.find((v) => v.in_stock) ?? dados.variants[0];
       setVariantId(disponivel?.id ?? null);
     });
+    // Lista separada: se os relacionados falharem, a página do produto ainda
+    // carrega. É um complemento, não parte da compra.
+    listRelated(slug).then(setRelacionados).catch(() => setRelacionados([]));
   }, [slug]);
 
   const variant = useMemo(
     () => product?.variants.find((v) => v.id === variantId) ?? null,
     [product, variantId]
+  );
+
+  usePageTitle(
+    product ? `${product.name} — ${product.brand.name}` : null,
+    product?.description
   );
 
   function escolherVariacao(id) {
@@ -80,6 +94,10 @@ export default function ProductDetail() {
       <div className="product-detail-info">
         <span>{product.brand.name}</span>
         <h1>{product.name}</h1>
+
+        {product.review_count > 0 && (
+          <Estrelas nota={product.rating_average} total={product.review_count} />
+        )}
 
         {variant ? (
           <p className="product-detail-price">
@@ -149,6 +167,23 @@ export default function ProductDetail() {
       </div>
 
       <FichaDoProduto produto={product} abaAtiva={aba} aoTrocarAba={setAba} />
+
+      <Avaliacoes
+        slug={product.slug}
+        media={product.rating_average}
+        total={product.review_count}
+      />
+
+      {relacionados.length > 0 && (
+        <section className="relacionados">
+          <h2>Quem viu este, viu também</h2>
+          <div className="product-grid">
+            {relacionados.map((item) => (
+              <ProductCard key={item.id} product={item} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

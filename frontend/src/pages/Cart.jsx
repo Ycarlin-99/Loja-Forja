@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
+import usePageTitle from '../hooks/usePageTitle';
 
 export default function Cart() {
   const { cart, loading, updateItem, removeItem } = useCart();
+  usePageTitle('Carrinho');
 
   if (loading) return <p>Carregando carrinho...</p>;
 

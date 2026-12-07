@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cancelOrder, createPaymentPreference, listOrders } from '../api/orders';
+import usePageTitle from '../hooks/usePageTitle';
 
 // Cada situação ganha uma cor própria: numa lista de pedidos, o status é a
 // primeira coisa que a pessoa procura.
@@ -28,6 +29,7 @@ export default function Orders() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(null);
+  usePageTitle('Meus pedidos');
 
   useEffect(() => {
     listOrders()

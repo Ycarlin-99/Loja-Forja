@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import Estrelas from './Estrelas';
 
 export default function ProductCard({ product }) {
   return (
@@ -13,6 +14,13 @@ export default function ProductCard({ product }) {
       <div className="product-card-body">
         <span className="product-card-brand">{product.brand}</span>
         <h3>{product.name}</h3>
+        {product.review_count > 0 && (
+          <Estrelas
+            nota={product.rating_average}
+            total={product.review_count}
+            tamanho="pequena"
+          />
+        )}
         <p className="product-card-price">
           {/* Com variações de preços diferentes, o card mostra o menor com
               "a partir de" — anunciar um preço só seria enganoso. */}

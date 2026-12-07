@@ -64,6 +64,77 @@ BUSCAR_PRODUTOS = {
     },
 }
 
+DETALHES_DO_PRODUTO = {
+    'name': 'detalhes_do_produto',
+    'description': (
+        'Traz a ficha completa de UM produto: modo de uso, ingredientes, '
+        'advertências, porção e tabela nutricional. Use quando a pessoa '
+        'perguntar como tomar, o que tem na composição, se contém algum '
+        'alérgeno, quantas doses rende ou qualquer valor nutricional. '
+        'Pegue o link em buscar_produtos e passe só a parte final dele.'
+    ),
+    'strict': True,
+    'input_schema': {
+        'type': 'object',
+        'properties': {
+            'slug': {
+                'type': 'string',
+                'description': (
+                    'Identificador do produto, a parte final do link. '
+                    'Em /produtos/whey-protein-concentrado, o slug é '
+                    'whey-protein-concentrado.'
+                ),
+            },
+        },
+        'required': ['slug'],
+        'additionalProperties': False,
+    },
+}
+
+
+def detalhes_do_produto(slug):
+    """Ficha de rótulo de um produto.
+
+    Fica numa ferramenta separada de proposito: enfiar tabela nutricional e
+    ingredientes em cada resultado de busca encheria o prompt com texto que
+    quase nunca e usado. Aqui o modelo pede so quando precisa.
+    """
+    produto = (
+        Product.objects.filter(is_active=True, slug=slug)
+        .select_related('brand', 'category')
+        .prefetch_related('nutrition_facts', 'variants')
+        .first()
+    )
+    if produto is None:
+        return {'encontrado': False, 'aviso': f'Nenhum produto com o slug "{slug}".'}
+
+    return {
+        'encontrado': True,
+        'nome': produto.name,
+        'marca': produto.brand.name,
+        'descricao': produto.description or None,
+        'porcao': produto.serving_size or None,
+        'modo_de_uso': produto.usage_instructions or None,
+        'ingredientes': produto.ingredients or None,
+        'advertencias': produto.warnings or None,
+        'tabela_nutricional': [
+            {'nutriente': f.name, 'quantidade': f.amount, 'vd': f.daily_value or None}
+            for f in produto.nutrition_facts.all()
+        ],
+        'tamanhos': [
+            {
+                'opcao': v.label,
+                'rende_doses': v.servings,
+                'preco': f'{v.current_price:.2f}',
+                'estoque': v.stock_quantity,
+            }
+            for v in produto.variants.all()
+            if v.is_active
+        ],
+        'link': f'/produtos/{produto.slug}',
+    }
+
+
 LIMITE_PEDIDOS = 5
 
 CONSULTAR_PEDIDOS = {
@@ -236,12 +307,13 @@ def _resumir_pedido(pedido):
 
 def ferramentas_para(usuario):
     """Lista de ferramentas enviada ao modelo nesta conversa."""
-    return [BUSCAR_PRODUTOS, CONSULTAR_PEDIDOS]
+    return [BUSCAR_PRODUTOS, DETALHES_DO_PRODUTO, CONSULTAR_PEDIDOS]
 
 
 def executores_para(usuario):
     """Mapa nome -> funcao, com o usuario ja amarrado onde faz falta."""
     return {
         'buscar_produtos': buscar_produtos,
+        'detalhes_do_produto': detalhes_do_produto,
         'consultar_meus_pedidos': partial(consultar_meus_pedidos, usuario),
     }

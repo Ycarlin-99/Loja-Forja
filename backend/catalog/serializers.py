@@ -1,6 +1,14 @@
 from rest_framework import serializers
 
-from .models import Brand, Category, NutritionFact, Product, ProductImage, ProductVariant
+from .models import (
+    Brand,
+    Category,
+    NutritionFact,
+    Product,
+    ProductImage,
+    ProductVariant,
+    Review,
+)
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -27,6 +35,33 @@ def _url_absoluta(imagem, context):
     request = context.get('request')
     url = imagem.image.url
     return request.build_absolute_uri(url) if request else url
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    # Só o primeiro nome vai para a tela: sobrenome e e-mail de quem avaliou
+    # não têm por que ficar públicos.
+    author_name = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = Review
+        fields = [
+            'id', 'rating', 'title', 'comment',
+            'author_name', 'verified_purchase', 'created_at',
+        ]
+        read_only_fields = ['author_name', 'verified_purchase', 'created_at']
+
+    def validate_rating(self, valor):
+        if not 1 <= valor <= 5:
+            raise serializers.ValidationError('A nota vai de 1 a 5.')
+        return valor
+
+    def validate_comment(self, valor):
+        texto = (valor or '').strip()
+        if len(texto) < 10:
+            raise serializers.ValidationError(
+                'Escreva um pouco mais: pelo menos 10 caracteres.'
+            )
+        return texto
 
 
 class NutritionFactSerializer(serializers.ModelSerializer):
@@ -68,13 +103,16 @@ class ProductListSerializer(serializers.ModelSerializer):
     # Preco cheio da variacao mais barata, para o card riscar quando houver
     # promocao. Vem aqui pronto porque o card nao recebe as variacoes.
     list_price = serializers.SerializerMethodField()
+    # Anotados no queryset por subconsulta; null quando ninguém avaliou.
+    rating_average = serializers.FloatField(read_only=True, allow_null=True)
+    review_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Product
         fields = [
             'id', 'name', 'slug', 'category', 'brand', 'product_type',
             'current_price', 'list_price', 'has_price_range', 'variant_count',
-            'in_stock', 'primary_image',
+            'in_stock', 'primary_image', 'rating_average', 'review_count',
         ]
 
     def _variacao_mais_barata(self, obj):
@@ -108,6 +146,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     max_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     has_price_range = serializers.BooleanField(read_only=True)
     in_stock = serializers.BooleanField(read_only=True)
+    rating_average = serializers.FloatField(read_only=True, allow_null=True)
+    review_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = Product
@@ -116,5 +156,6 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             'description', 'usage_instructions', 'ingredients', 'warnings',
             'serving_size', 'nutrition_facts',
             'current_price', 'max_price', 'has_price_range',
-            'in_stock', 'variants', 'images', 'created_at',
+            'in_stock', 'variants', 'images',
+            'rating_average', 'review_count', 'created_at',
         ]
