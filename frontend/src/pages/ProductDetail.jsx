@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Avaliacoes from '../components/Avaliacoes';
 import Estrelas from '../components/Estrelas';
+import Perguntas from '../components/Perguntas';
+import Preco, { formatarReal } from '../components/Preco';
 import ProductCard from '../components/ProductCard';
 import { getProduct, listRelated } from '../api/products';
 import { useAuth } from '../context/AuthContext';
@@ -100,12 +102,16 @@ export default function ProductDetail() {
         )}
 
         {variant ? (
-          <p className="product-detail-price">
-            R$ {variant.current_price}
-            {variant.is_on_sale && (
-              <span className="product-detail-price-old">R$ {variant.price}</span>
+          <div className="product-detail-price">
+            {variant.discount_percent > 0 && (
+              <span className="selo selo-desconto">-{variant.discount_percent}%</span>
             )}
-          </p>
+            <Preco
+              preco={variant.preco ?? { total: variant.current_price }}
+              precoCheio={variant.is_on_sale ? variant.price : null}
+              tamanho="grande"
+            />
+          </div>
         ) : (
           <p className="product-detail-price">Indisponível</p>
         )}
@@ -127,7 +133,16 @@ export default function ProductDetail() {
                   aria-pressed={opcao.id === variantId}
                 >
                   <strong>{opcao.label}</strong>
-                  <span>R$ {opcao.current_price}</span>
+                  <span>{formatarReal(opcao.current_price)}</span>
+                  {/* Preço por dose no próprio seletor: é aqui que a pessoa
+                      escolhe o tamanho, e o pote maior quase nunca custa o
+                      dobro do menor. Sem este número, comparar exige
+                      calculadora e o mais barato na etiqueta sempre ganha. */}
+                  {opcao.price_per_serving && (
+                    <small className="variacao-dose">
+                      {opcao.servings} doses · {formatarReal(opcao.price_per_serving)}/dose
+                    </small>
+                  )}
                   {!opcao.in_stock && <small>esgotado</small>}
                 </button>
               ))}
@@ -136,15 +151,19 @@ export default function ProductDetail() {
         )}
 
         {variant && (
-          <p className="estoque-info">
+          <p className={`estoque-info ${variant.low_stock ? 'estoque-baixo' : ''}`}>
             {variant.in_stock
-              ? `${variant.stock_quantity} em estoque`
+              ? variant.low_stock
+                // Quantidade exata quando é pouca: "últimas 3" é informação,
+                // "47 em estoque" é só um número de inventário.
+                ? `Últimas ${variant.stock_quantity} unidades`
+                : 'Em estoque'
               : temVariasOpcoes
                 ? 'Esta opção está esgotada'
                 : 'Fora de estoque'}
-            {/* Rende quantas doses: ajuda a comparar tamanhos, porque o pote
-                maior quase nunca custa o dobro do menor. */}
             {variant.servings && ` · rende ${variant.servings} doses`}
+            {variant.price_per_serving &&
+              ` · ${formatarReal(variant.price_per_serving)} por dose`}
           </p>
         )}
 
@@ -166,6 +185,20 @@ export default function ProductDetail() {
         {erro && <p className="error-message">{erro}</p>}
       </div>
 
+      {product.highlights?.length > 0 && (
+        <section className="destaques">
+          <h2>Por que este produto</h2>
+          <ul className="destaques-lista">
+            {product.highlights.map((item) => (
+              <li key={item.id} className="destaque">
+                <strong>{item.title}</strong>
+                <p>{item.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <FichaDoProduto produto={product} abaAtiva={aba} aoTrocarAba={setAba} />
 
       <Avaliacoes
@@ -173,6 +206,8 @@ export default function ProductDetail() {
         media={product.rating_average}
         total={product.review_count}
       />
+
+      <Perguntas slug={product.slug} />
 
       {relacionados.length > 0 && (
         <section className="relacionados">
@@ -196,8 +231,12 @@ function abasDisponiveis(produto) {
   if (produto.nutrition_facts?.length) {
     abas.push({ id: 'tabela', titulo: 'Tabela nutricional' });
   }
-  if (produto.ingredients) abas.push({ id: 'ingredientes', titulo: 'Ingredientes' });
-  if (produto.warnings) abas.push({ id: 'avisos', titulo: 'Advertências' });
+  if (produto.ingredients || produto.allergens) {
+    abas.push({ id: 'ingredientes', titulo: 'Ingredientes' });
+  }
+  if (produto.warnings || produto.age_group || produto.storage_instructions) {
+    abas.push({ id: 'avisos', titulo: 'Advertências' });
+  }
   return abas;
 }
 
@@ -234,8 +273,36 @@ function FichaDoProduto({ produto, abaAtiva, aoTrocarAba }) {
         aria-labelledby={`aba-${atual}`}
       >
         {atual === 'uso' && <p>{produto.usage_instructions}</p>}
-        {atual === 'ingredientes' && <p>{produto.ingredients}</p>}
-        {atual === 'avisos' && <p>{produto.warnings}</p>}
+
+        {atual === 'ingredientes' && (
+          <>
+            {produto.ingredients && <p>{produto.ingredients}</p>}
+            {/* Alérgico fora do parágrafo e com destaque próprio: é a linha
+                que alguém procura com pressa, e às vezes com risco real.
+                Diluída no meio do texto, vira a quarta frase que ninguém lê. */}
+            {produto.allergens && (
+              <p className="ficha-alergicos">
+                <strong>Alérgicos:</strong> {produto.allergens}
+              </p>
+            )}
+          </>
+        )}
+
+        {atual === 'avisos' && (
+          <>
+            {produto.warnings && <p>{produto.warnings}</p>}
+            {produto.age_group && (
+              <p>
+                <strong>Indicado para:</strong> {produto.age_group}
+              </p>
+            )}
+            {produto.storage_instructions && (
+              <p>
+                <strong>Conservação:</strong> {produto.storage_instructions}
+              </p>
+            )}
+          </>
+        )}
 
         {atual === 'tabela' && (
           <>

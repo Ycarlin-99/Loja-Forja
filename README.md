@@ -132,7 +132,7 @@ pip install -r requirements.txt
    python manage.py createsuperuser
    python manage.py seed_catalog         # categorias, marcas, produtos e variações
    python manage.py seed_product_images  # ilustrações geradas com Pillow
-   python manage.py seed_product_info    # modo de uso e tabela nutricional
+   python manage.py seed_product_info    # rótulo, tabela nutricional e destaques
    python manage.py seed_reviews         # avaliações de exemplo (opcional)
    ```
    `seed_product_images` desenha um pote/frasco por variação, com a cor puxando
@@ -167,17 +167,74 @@ npm run dev
 ## Testes
 
 ```bash
-cd backend && python manage.py test     # 77 testes
-cd frontend && npm test                 # 21 testes
+cd backend && python manage.py test     # 108 testes
+cd frontend && npm test                 # 40 testes
 ```
 
 O backend cobre o que dói quando quebra em silêncio: estoque saindo errado,
 pedido de uma conta aparecendo para outra, endereço do histórico mudando
-sozinho, preço promocional ignorado na ordenação, e a média de avaliações
-corrompendo o preço mínimo por multiplicação de linhas no SQL.
+sozinho, preço promocional ignorado na ordenação, a soma das parcelas não
+fechando com o total, e agregações (avaliações, vendas) corrompendo o preço
+mínimo por multiplicação de linhas no SQL.
 
 O frontend cobre os componentes que decidem o que a pessoa vê: card de produto,
-estrelas, paginação e o limite de erro.
+bloco de preço, estrelas, paginação, barra de frete e o limite de erro.
+
+## Preço à vista e parcelamento
+
+Loja brasileira não anuncia um número: anuncia três. O preço cheio riscado, o
+**preço à vista** (Pix ou boleto, com desconto) e o **parcelado sem juros**. A
+conta fica em `backend/core/precos.py` e vale para a vitrine, a página do
+produto e o carrinho — calculada em dois lugares, divergiria no dia em que o
+percentual mudasse.
+
+Duas regras que mudam o resultado e por isso têm teste:
+
+- **Parcela mínima.** "6x de R$ 4,98" não é oferta. Abaixo de
+  `INSTALLMENTS_MIN_VALUE` o número de parcelas cai sozinho.
+- **A sobra vai na primeira.** R$ 199,90 em 6x dá 33,3166... Arredondar a
+  parcela para cima cobraria R$ 199,92 de quem viu R$ 199,90. A parcela
+  recorrente é truncada e a diferença entra na primeira, então a soma fecha no
+  centavo.
+
+> **`PIX_DISCOUNT_PERCENT`, `INSTALLMENTS_MAX` e `INSTALLMENTS_MIN_VALUE` são
+> valores de exemplo**, como os do frete. Desconto no Pix sai da margem e
+> parcelamento sem juros é pago em taxa ao adquirente. Ajuste no `.env` antes
+> de usar para valer. `PIX_DISCOUNT_PERCENT=0` desliga o preço à vista e
+> `INSTALLMENTS_MAX=1` desliga o parcelamento — a loja segue funcionando.
+
+Cada variação também mostra **quanto custa a dose** (`R$ 4,00/dose`). É o
+número que faz o pote de 1,8 kg parecer o que ele é: mais caro no total e mais
+barato por dose. Sem ele, comparar tamanhos exige calculadora e o mais barato
+na etiqueta sempre ganha.
+
+## Selos da vitrine
+
+Três selos sobre a foto, todos calculados — nenhum é um campo que alguém marca
+na mão e esquece ligado:
+
+| Selo | De onde vem |
+|------|-------------|
+| `-18%` | desconto da variação anunciada |
+| `Lançamento` | produto criado nos últimos 45 dias |
+| `Últimas unidades` | estoque entre 1 e 5 — nunca em produto esgotado |
+
+A ordenação **Mais vendidos** sai do histórico de pedidos não cancelados, por
+subconsulta (mesma lição das avaliações, abaixo).
+
+## Perguntas e respostas
+
+Separadas das avaliações de propósito: avaliação é de quem já comprou e fala do
+passado; pergunta é de quem ainda não comprou e travou numa dúvida que a página
+não respondeu. Na mesma lista, as duas se atrapalham.
+
+**Só aparece no site depois de respondida.** Pergunta pendurada sem resposta na
+página do produto não é transparência: é dúvida plantada na vitrine, e quem lê
+vai embora com ela. As pendentes ficam no admin, em *Catalog → Perguntas*, que
+abre ordenado pelas que esperam resposta.
+
+A resposta nunca vem do corpo do POST — se viesse, qualquer pessoa publicaria
+uma resposta assinada como se fosse da loja.
 
 ## Avaliações
 
@@ -205,8 +262,18 @@ produto não reescreve o histórico de quem já comprou.
 ## Informações do produto
 
 Além da descrição, cada produto guarda o que vem no rótulo: **modo de uso**,
-**ingredientes**, **advertências**, a **porção** e a **tabela nutricional**.
-Na página do produto isso vira abas, e só aparece a aba que tem conteúdo.
+**ingredientes**, **alérgicos**, **advertências**, **conservação**, o **grupo
+populacional indicado**, a **porção** e a **tabela nutricional**. Na página do
+produto isso vira abas, e só aparece a aba que tem conteúdo.
+
+Alérgicos é campo próprio, fora do bloco de advertências: é a linha que alguém
+procura com pressa, e às vezes com risco real. Diluída na quarta frase de um
+parágrafo, ninguém lê.
+
+Há também os **destaques** ("por que este produto"): título curto e uma frase,
+cadastrados no admin. Cumprem papel diferente da descrição — a descrição é o
+texto que se lê depois de se interessar; os destaques são o que se varre em
+três segundos para decidir se vale ler.
 
 A tabela fica no `Product`, não na variação: sabores do mesmo produto variam
 pouco e lojas publicam uma tabela só. Cada linha é um `NutritionFact` com
@@ -238,9 +305,11 @@ valer. Não há integração com transportadora.
 
 | Método | Endpoint                              | Descrição                         |
 |--------|----------------------------------------|------------------------------------|
-| GET    | `/api/products/`                       | Lista produtos (filtros: `category`, `brand`, `product_type`, `flavor`, `in_stock`, `min_price`, `max_price`, `search`, `ordering`, `page`, `page_size`) |
+| GET    | `/api/products/`                       | Lista produtos (filtros: `category`, `brand`, `product_type`, `flavor`, `in_stock`, `min_price`, `max_price`, `search`, `ordering`, `page`, `page_size`). `ordering` aceita `effective_price`, `created_at`, `name` e `sales_count` |
 | GET    | `/api/products/{slug}/`                | Detalhe do produto, com suas variações |
 | GET    | `/api/categories/`, `/api/brands/`     | Listas de categorias e marcas      |
+| GET/POST | `/api/products/{slug}/avaliacoes/`   | Avaliações do produto              |
+| GET/POST | `/api/products/{slug}/perguntas/`    | Perguntas (GET traz só as respondidas) |
 | POST   | `/api/auth/register/`                  | Cadastro de cliente (aceita `cpf`) |
 | POST   | `/api/auth/login/`                     | Login (retorna token)              |
 | GET    | `/api/cart/`                           | Carrinho, com subtotal, frete e total |

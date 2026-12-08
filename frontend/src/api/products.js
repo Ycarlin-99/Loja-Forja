@@ -41,3 +41,14 @@ export async function createReview(slug, payload) {
   const { data } = await apiClient.post(`/products/${slug}/avaliacoes/`, payload);
   return data;
 }
+
+// Só as perguntas que a loja já respondeu: é o que a API devolve.
+export async function listQuestions(slug) {
+  const { data } = await apiClient.get(`/products/${slug}/perguntas/`);
+  return data;
+}
+
+export async function createQuestion(slug, question) {
+  const { data } = await apiClient.post(`/products/${slug}/perguntas/`, { question });
+  return data;
+}

@@ -1,7 +1,19 @@
+from datetime import timedelta
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils import timezone
 from django.utils.text import slugify
+
+# Por quantos dias um produto novo recebe o selo de lancamento. Prazo e nao
+# campo manual: selo que alguem precisa ligar e desligar na mao fica aceso para
+# sempre, e "lancamento" de dois anos nao informa nada.
+DIAS_DE_LANCAMENTO = 45
+
+# Abaixo disso o estoque vira aviso de "ultimas unidades" na vitrine.
+ESTOQUE_BAIXO = 5
 
 
 class Category(models.Model):
@@ -87,6 +99,21 @@ class Product(models.Model):
         null=True, blank=True, verbose_name='Porção em gramas',
         help_text='Opcional. Preenchido, calcula quantas doses rendem em cada tamanho.',
     )
+    # Separado de `warnings` de proposito: alergenico e a informacao que alguem
+    # procura com pressa, e as vezes com risco real. Misturado num bloco de
+    # advertencias gerais, vira a quarta linha de um paragrafo que ninguem le.
+    allergens = models.CharField(
+        max_length=240, blank=True, verbose_name='Alérgicos',
+        help_text='Como vem no rótulo. Ex.: CONTÉM DERIVADOS DE LEITE E SOJA.',
+    )
+    storage_instructions = models.TextField(
+        blank=True, verbose_name='Conservação',
+        help_text='Como guardar e por quanto tempo usar depois de aberto.',
+    )
+    age_group = models.CharField(
+        max_length=160, blank=True, verbose_name='Indicado para',
+        help_text='Grupo populacional do rótulo. Ex.: maiores de 19 anos.',
+    )
 
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -152,6 +179,35 @@ class Product(models.Model):
     def variant_count(self):
         return len(self.active_variants)
 
+    @property
+    def cheapest_variant(self):
+        """A variacao que define o preco anunciado na vitrine."""
+        ativas = self.active_variants
+        return min(ativas, key=lambda v: v.current_price) if ativas else None
+
+    @property
+    def discount_percent(self):
+        """Desconto da variacao anunciada, arredondado. None sem promocao.
+
+        E o numero do selo "-18%". Sai daqui e nao da tela porque a tela
+        receberia dois precos e teria que refazer a conta - e o card da vitrine
+        nem recebe as variacoes.
+        """
+        variacao = self.cheapest_variant
+        return variacao.discount_percent if variacao else None
+
+    @property
+    def is_new(self):
+        return self.created_at is not None and (
+            timezone.now() - self.created_at <= timedelta(days=DIAS_DE_LANCAMENTO)
+        )
+
+    @property
+    def low_stock(self):
+        """Pouca unidade na variacao anunciada, mas ainda da para comprar."""
+        variacao = self.cheapest_variant
+        return bool(variacao and variacao.low_stock)
+
     def __str__(self):
         return self.name
 
@@ -188,6 +244,31 @@ class ProductVariant(models.Model):
     @property
     def in_stock(self):
         return self.stock_quantity > 0
+
+    @property
+    def low_stock(self):
+        return 0 < self.stock_quantity <= ESTOQUE_BAIXO
+
+    @property
+    def discount_percent(self):
+        """Quanto por cento a promocao tira do preco cheio. None sem promocao."""
+        if not self.is_on_sale or self.price <= 0:
+            return None
+        queda = (self.price - self.current_price) / self.price * 100
+        return int(round(queda))
+
+    @property
+    def price_per_serving(self):
+        """Quanto custa cada dose. None quando nao da para calcular.
+
+        E o numero que faz o pote de 1,8 kg parecer o que ele e: quase sempre
+        mais caro no total e mais barato por dose. Sem isso, comparar tamanhos
+        exige calculadora, e a pessoa leva o mais barato na etiqueta.
+        """
+        doses = self.servings
+        if not doses:
+            return None
+        return (self.current_price / doses).quantize(Decimal('0.01'))
 
     @property
     def servings(self):
@@ -294,6 +375,101 @@ class NutritionFact(models.Model):
 
     def __str__(self):
         return f'{self.name}: {self.amount}'
+
+
+class ProductHighlight(models.Model):
+    """Um bloco de "por que este produto": titulo curto e uma frase.
+
+    Existe separado da descricao porque cumpre outro papel. A descricao e um
+    texto corrido que a pessoa le se já se interessou; os destaques sao o que
+    ela varre em tres segundos para decidir se vale ler. Em campo de texto
+    unico isso viraria uma lista com marcador, sem hierarquia nenhuma.
+
+    Titulo e texto tem limite curto de proposito: destaque que virou paragrafo
+    deixou de ser destaque.
+    """
+
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name='highlights'
+    )
+    title = models.CharField(
+        max_length=80, verbose_name='Título',
+        help_text='Curto e concreto. Ex.: 24 g de proteína por porção.',
+    )
+    text = models.CharField(
+        max_length=240, verbose_name='Texto',
+        help_text='Uma frase explicando o título.',
+    )
+    position = models.PositiveSmallIntegerField(default=0, verbose_name='Ordem')
+
+    class Meta:
+        ordering = ['position', 'id']
+        verbose_name = 'destaque'
+        verbose_name_plural = 'destaques'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['product', 'title'], name='destaque_unico_por_produto'
+            )
+        ]
+
+    def __str__(self):
+        return self.title
+
+
+class ProductQuestion(models.Model):
+    """Pergunta de quem está pensando em comprar, respondida pela loja.
+
+    Diferente de avaliação: avaliação é de quem já comprou e fala do passado;
+    pergunta é de quem ainda não comprou e trava justo na dúvida que a página
+    não respondeu. As duas na mesma lista se atrapalham.
+
+    Só aparece no site depois de respondida. Pergunta pendurada sem resposta na
+    página do produto não é transparência: é dúvida plantada na vitrine, e
+    quem lê vai embora com ela.
+    """
+
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name='questions'
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='product_questions',
+    )
+    question = models.TextField(verbose_name='Pergunta')
+    answer = models.TextField(
+        blank=True, verbose_name='Resposta da loja',
+        help_text='Enquanto estiver vazia, a pergunta não aparece no site.',
+    )
+    answered_at = models.DateTimeField(null=True, blank=True, verbose_name='Respondida em')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'pergunta'
+        verbose_name_plural = 'perguntas'
+
+    def save(self, *args, **kwargs):
+        # A data da resposta acompanha a resposta sozinha. Deixar os dois
+        # campos soltos no admin garante o dia em que alguem preenche um e
+        # esquece o outro - e a tela mostra "respondida em" sem resposta.
+        tem_resposta = bool((self.answer or '').strip())
+        if tem_resposta and not self.answered_at:
+            self.answered_at = timezone.now()
+        elif not tem_resposta:
+            self.answered_at = None
+        super().save(*args, **kwargs)
+
+    @property
+    def is_answered(self):
+        return bool((self.answer or '').strip())
+
+    @property
+    def author_name(self):
+        """Primeiro nome, como nas avaliações. Sobrenome e e-mail não saem."""
+        return self.user.first_name or self.user.get_username()
+
+    def __str__(self):
+        return f'Pergunta em {self.product.name}'
 
 
 class ProductImage(models.Model):

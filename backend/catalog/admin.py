@@ -1,12 +1,27 @@
 from django.contrib import admin
 
-from .models import Brand, Category, NutritionFact, Product, ProductImage, ProductVariant
+from .models import (
+    Brand,
+    Category,
+    NutritionFact,
+    Product,
+    ProductHighlight,
+    ProductImage,
+    ProductQuestion,
+    ProductVariant,
+)
 
 
 class NutritionFactInline(admin.TabularInline):
     model = NutritionFact
     extra = 3
     fields = ['position', 'name', 'amount', 'daily_value']
+
+
+class ProductHighlightInline(admin.TabularInline):
+    model = ProductHighlight
+    extra = 3
+    fields = ['position', 'title', 'text']
 
 
 class ProductVariantInline(admin.TabularInline):
@@ -44,7 +59,10 @@ class ProductAdmin(admin.ModelAdmin):
     search_fields = ['name', 'variants__flavor', 'brand__name']
     list_editable = ['is_active']
     prepopulated_fields = {'slug': ('name',)}
-    inlines = [ProductVariantInline, NutritionFactInline, ProductImageInline]
+    inlines = [
+        ProductVariantInline, ProductHighlightInline,
+        NutritionFactInline, ProductImageInline,
+    ]
 
     fieldsets = [
         (None, {
@@ -53,7 +71,8 @@ class ProductAdmin(admin.ModelAdmin):
         }),
         ('Informações do rótulo', {
             'fields': ['serving_size', 'serving_grams', 'usage_instructions',
-                       'ingredients', 'warnings'],
+                       'ingredients', 'allergens', 'warnings',
+                       'storage_instructions', 'age_group'],
             'description': 'Aparecem nas abas da página do produto.',
         }),
     ]
@@ -78,6 +97,34 @@ class ProductAdmin(admin.ModelAdmin):
     @admin.display(description='Variações')
     def variacoes(self, obj):
         return obj.variant_count
+
+
+@admin.register(ProductQuestion)
+class ProductQuestionAdmin(admin.ModelAdmin):
+    """Caixa de entrada das perguntas. Abre nas pendentes, que é o trabalho."""
+
+    list_display = ['product', 'autor', 'resumo', 'respondida', 'created_at']
+    list_filter = ['answered_at', 'product__category']
+    search_fields = ['question', 'answer', 'product__name', 'user__username']
+    readonly_fields = ['product', 'user', 'question', 'created_at', 'answered_at']
+    fields = ['product', 'user', 'question', 'created_at', 'answer', 'answered_at']
+    ordering = ['answered_at', '-created_at']
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('product', 'user')
+
+    @admin.display(description='Quem perguntou')
+    def autor(self, obj):
+        return obj.author_name
+
+    @admin.display(description='Pergunta')
+    def resumo(self, obj):
+        texto = obj.question.strip()
+        return texto if len(texto) <= 70 else f'{texto[:70]}…'
+
+    @admin.display(boolean=True, description='Respondida')
+    def respondida(self, obj):
+        return obj.is_answered
 
 
 @admin.register(ProductVariant)

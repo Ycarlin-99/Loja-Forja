@@ -3,6 +3,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from catalog.models import ProductVariant
+from core.precos import resumo as resumo_de_preco
 
 from . import shipping
 from .models import Address, Cart, CartItem, Customer, Order, OrderItem
@@ -105,13 +106,19 @@ class CartSerializer(serializers.ModelSerializer):
     falta_para_frete_gratis = serializers.DecimalField(
         max_digits=10, decimal_places=2, read_only=True, allow_null=True
     )
+    # Preço à vista e parcelamento do total, pela mesma conta da vitrine: quem
+    # viu "10% no Pix" no produto espera ver o mesmo desconto no fechamento.
+    preco = serializers.SerializerMethodField()
 
     class Meta:
         model = Cart
         fields = [
             'id', 'items', 'items_total', 'shipping_cost', 'total',
-            'falta_para_frete_gratis',
+            'falta_para_frete_gratis', 'preco',
         ]
+
+    def get_preco(self, obj):
+        return resumo_de_preco(obj.total)
 
 
 class OrderItemSerializer(serializers.ModelSerializer):

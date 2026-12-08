@@ -172,8 +172,12 @@ export default function ProductList() {
         )}
         <select value={filters.ordering} onChange={(e) => handleChange('ordering', e.target.value)}>
           <option value="">Ordenar por</option>
+          {/* Mais vendidos vem do histórico de pedidos não cancelados, não de
+              um campo "destaque" que alguém marca na mão. */}
+          <option value="-sales_count">Mais vendidos</option>
           <option value="effective_price">Menor preço</option>
           <option value="-effective_price">Maior preço</option>
+          <option value="-created_at">Lançamentos</option>
           <option value="name">Nome (A-Z)</option>
         </select>
         <label className="filtro-estoque">

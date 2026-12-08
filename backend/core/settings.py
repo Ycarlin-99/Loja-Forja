@@ -130,6 +130,16 @@ CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='http://localhost:
 SHIPPING_FLAT_RATE = config('SHIPPING_FLAT_RATE', default='24.90')
 SHIPPING_FREE_ABOVE = config('SHIPPING_FREE_ABOVE', default='299.00')
 
+# Vitrine de preco: desconto a vista (Pix/boleto) e parcelamento sem juros.
+# TAMBEM SAO VALORES DE EXEMPLO. O desconto sai da margem e o parcelamento sem
+# juros e pago em taxa ao adquirente - ver backend/core/precos.py. Zerar
+# PIX_DISCOUNT_PERCENT desliga o preco a vista; INSTALLMENTS_MAX menor que 2
+# desliga o parcelamento. A loja continua funcionando nos dois casos.
+PIX_DISCOUNT_PERCENT = config('PIX_DISCOUNT_PERCENT', default='10')
+INSTALLMENTS_MAX = config('INSTALLMENTS_MAX', default='6', cast=int)
+# Parcela minima: evita oferecer "6x de R$ 4,98", que ninguem anuncia.
+INSTALLMENTS_MIN_VALUE = config('INSTALLMENTS_MIN_VALUE', default='20.00')
+
 MERCADOPAGO_ACCESS_TOKEN = config('MERCADOPAGO_ACCESS_TOKEN', default='')
 # Segredo da assinatura do webhook do Mercado Pago (painel -> Webhooks).
 # Vazio desliga a validacao: melhor nao validar do que validar errado e

@@ -1,6 +1,7 @@
 import { Link, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import BarraFreteGratis from './BarraFreteGratis';
 import ChatWidget from './ChatWidget';
 import Footer from './Footer';
 import Logo from './Logo';
@@ -29,6 +30,7 @@ export default function Layout() {
           )}
         </nav>
       </header>
+      <BarraFreteGratis />
       <main className="site-main">
         <Outlet />
       </main>

@@ -8,6 +8,7 @@ from django.db.models import (
     Prefetch,
     Q,
     Subquery,
+    Sum,
     Value,
     When,
 )
@@ -27,6 +28,7 @@ from .serializers import (
     CategorySerializer,
     ProductDetailSerializer,
     ProductListSerializer,
+    ProductQuestionSerializer,
     ReviewSerializer,
 )
 
@@ -95,6 +97,8 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         .prefetch_related(
             Prefetch('variants', queryset=ProductVariant.objects.filter(is_active=True)),
             'images',
+            'nutrition_facts',
+            'highlights',
         )
         .annotate(
             effective_price=Min(
@@ -121,8 +125,36 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = [
         'name', 'description', 'variants__flavor', 'brand__name', 'category__name',
     ]
-    ordering_fields = ['effective_price', 'created_at', 'name']
+    ordering_fields = ['effective_price', 'created_at', 'name', 'sales_count']
     ordering = ['-created_at']
+
+    def get_queryset(self):
+        """Acrescenta quanto cada produto já vendeu, para ordenar por isso.
+
+        Importado aqui dentro, e não no topo, pelo mesmo motivo de `_comprou`:
+        orders já importa catalog, e manter a volta fora do escopo do módulo
+        deixa claro que a dependência é pontual.
+
+        Soma por subconsulta, não por mais um `annotate` com JOIN: a query já
+        agrega variações e, com dois caminhos multivalorados, as linhas se
+        multiplicam e estragam em silêncio tanto o total vendido quanto o
+        preço mínimo. É a mesma lição das avaliações.
+        """
+        from orders.models import Order, OrderItem
+
+        vendas = (
+            OrderItem.objects.filter(variant__product=OuterRef('pk'))
+            .exclude(order__status=Order.Status.CANCELLED)
+            .values('variant__product')
+            .annotate(total=Sum('quantity'))
+        )
+        return super().get_queryset().annotate(
+            sales_count=Coalesce(
+                Subquery(vendas.values('total')[:1]),
+                Value(0),
+                output_field=IntegerField(),
+            )
+        )
 
     def get_serializer_class(self):
         if self.action == 'retrieve':
@@ -155,6 +187,37 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             user=request.user,
             verified_purchase=_comprou(request.user, produto),
         )
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get', 'post'], url_path='perguntas')
+    def perguntas(self, request, slug=None):
+        """Perguntas respondidas (GET) e nova pergunta (POST).
+
+        O GET devolve só o que a loja já respondeu: pergunta pendurada sem
+        resposta na página do produto é dúvida plantada na vitrine.
+
+        O POST exige conta — não por burocracia, mas porque uma caixa de texto
+        pública e anônima na página de cada produto é um mural de spam.
+        """
+        produto = self.get_object()
+
+        if request.method == 'GET':
+            respondidas = (
+                produto.questions.exclude(answer='')
+                .exclude(answered_at=None)
+                .select_related('user')
+            )
+            return Response(ProductQuestionSerializer(respondidas, many=True).data)
+
+        if not request.user.is_authenticated:
+            return Response(
+                {'detail': 'Entre na sua conta para perguntar.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        serializer = ProductQuestionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(product=produto, user=request.user)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     @action(detail=True)

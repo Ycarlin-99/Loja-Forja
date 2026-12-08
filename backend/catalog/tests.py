@@ -431,3 +431,302 @@ class SaboresTests(BaseCatalogo):
         nomes = [p['name'] for p in resposta.data['results']]
 
         self.assertEqual(nomes, ['BCAA'])
+
+
+class SelosEPrecoPorDoseTests(BaseCatalogo):
+    """Os números que o card e o seletor de tamanho mostram prontos.
+
+    Saem do servidor porque o card da vitrine não recebe as variações: se a
+    tela tivesse de calcular desconto, ela precisaria dos dois preços de cada
+    variação só para escrever "-20%".
+    """
+
+    def test_desconto_percentual_sai_da_variacao_mais_barata(self):
+        produto = criar_produto('Whey', self.growth, self.categoria, [
+            ('Chocolate', 900, '100.00', '80.00', 5),
+            ('Morango', 900, '200.00', None, 5),
+        ])
+
+        d = self.client.get(reverse('product-list')).data['results'][0]
+
+        self.assertEqual(d['discount_percent'], 20)
+        self.assertEqual(d['current_price'], '80.00')
+        self.assertEqual(produto.discount_percent, 20)
+
+    def test_produto_sem_promocao_nao_tem_selo(self):
+        criar_produto('Whey', self.growth, self.categoria, [
+            ('', 900, '100.00', None, 5),
+        ])
+
+        d = self.client.get(reverse('product-list')).data['results'][0]
+
+        self.assertIsNone(d['discount_percent'])
+
+    def test_estoque_baixo_vira_aviso_so_quando_ainda_da_para_comprar(self):
+        pouco = criar_produto('Quase', self.growth, self.categoria, [
+            ('', 900, '100.00', None, 2),
+        ])
+        esgotado = criar_produto('Zerado', self.max_t, self.categoria, [
+            ('', 900, '100.00', None, 0),
+        ])
+
+        self.assertTrue(pouco.low_stock)
+        # Fora de estoque não é "últimas unidades": o selo diria para correr
+        # atrás de algo que não dá para comprar.
+        self.assertFalse(esgotado.low_stock)
+
+    def test_preco_por_dose_usa_a_porcao_do_produto(self):
+        produto = criar_produto('Whey', self.growth, self.categoria, [
+            ('', 900, '120.00', None, 5),
+        ])
+        produto.serving_grams = 30
+        produto.save()
+
+        d = self.client.get(reverse('product-detail', args=[produto.slug])).data
+        variacao = d['variants'][0]
+
+        self.assertEqual(variacao['servings'], 30)
+        self.assertEqual(variacao['price_per_serving'], '4.00')
+
+    def test_preco_por_dose_usa_o_preco_promocional(self):
+        """Quem está em promoção paga menos por dose, e é esse o número útil."""
+        produto = criar_produto('Whey', self.growth, self.categoria, [
+            ('', 900, '120.00', '60.00', 5),
+        ])
+        produto.serving_grams = 30
+        produto.save()
+
+        variacao = produto.variants.first()
+        self.assertEqual(variacao.price_per_serving, Decimal('2.00'))
+
+    def test_sem_porcao_cadastrada_nao_inventa_dose(self):
+        produto = criar_produto('Multivitamínico', self.growth, self.categoria, [
+            ('', None, '50.00', None, 5),
+        ])
+
+        d = self.client.get(reverse('product-detail', args=[produto.slug])).data
+
+        self.assertIsNone(d['variants'][0]['servings'])
+        self.assertIsNone(d['variants'][0]['price_per_serving'])
+
+
+class PrecoNaApiTests(BaseCatalogo):
+    def test_vitrine_traz_preco_a_vista_e_parcelamento(self):
+        criar_produto('Whey', self.growth, self.categoria, [
+            ('', 900, '199.90', None, 5),
+        ])
+
+        d = self.client.get(reverse('product-list')).data['results'][0]
+
+        self.assertEqual(d['preco']['total'], '199.90')
+        self.assertEqual(d['preco']['a_vista'], '179.91')
+        self.assertEqual(d['preco']['parcelamento']['vezes'], 6)
+
+    def test_cada_variacao_tem_o_proprio_bloco_de_preco(self):
+        """Trocar de tamanho troca o parcelado junto, não só o valor."""
+        produto = criar_produto('Whey', self.growth, self.categoria, [
+            ('', 900, '100.00', None, 5),
+            ('', 1800, '180.00', None, 5),
+        ])
+
+        d = self.client.get(reverse('product-detail', args=[produto.slug])).data
+        precos = {v['weight_grams']: v['preco'] for v in d['variants']}
+
+        self.assertEqual(precos[900]['a_vista'], '90.00')
+        self.assertEqual(precos[1800]['a_vista'], '162.00')
+
+
+class DestaquesTests(BaseCatalogo):
+    def test_destaques_chegam_na_ordem_cadastrada(self):
+        from .models import ProductHighlight
+
+        produto = criar_produto('Whey', self.growth, self.categoria, [
+            ('', 900, '100.00', None, 5),
+        ])
+        ProductHighlight.objects.create(
+            product=produto, title='Segundo', text='Texto B', position=2
+        )
+        ProductHighlight.objects.create(
+            product=produto, title='Primeiro', text='Texto A', position=1
+        )
+
+        d = self.client.get(reverse('product-detail', args=[produto.slug])).data
+
+        self.assertEqual([h['title'] for h in d['highlights']], ['Primeiro', 'Segundo'])
+
+
+class PerguntasTests(BaseCatalogo):
+    def setUp(self):
+        self.produto = criar_produto('Whey', self.growth, self.categoria, [
+            ('', 900, '100.00', None, 5),
+        ])
+        self.url = reverse('product-perguntas', args=[self.produto.slug])
+        self.alice = User.objects.create_user(
+            'alice', password='SenhaForte123', first_name='Alice'
+        )
+
+    def perguntar(self, texto='Esse whey contém lactose?'):
+        self.client.force_authenticate(self.alice)
+        return self.client.post(self.url, {'question': texto})
+
+    def test_cliente_logado_consegue_perguntar(self):
+        resposta = self.perguntar()
+
+        self.assertEqual(resposta.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resposta.data['author_name'], 'Alice')
+
+    def test_visitante_deslogado_nao_pergunta(self):
+        from .models import ProductQuestion
+
+        resposta = self.client.post(self.url, {'question': 'Contém lactose?'})
+
+        self.assertEqual(resposta.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(ProductQuestion.objects.count(), 0)
+
+    def test_pergunta_curta_demais_e_recusada(self):
+        resposta = self.perguntar('ok?')
+        self.assertEqual(resposta.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_pergunta_sem_resposta_nao_aparece_no_site(self):
+        """Dúvida pendurada na vitrine afasta quem lê, não informa."""
+        self.perguntar()
+        self.client.force_authenticate(None)
+
+        resposta = self.client.get(self.url)
+
+        self.assertEqual(resposta.status_code, status.HTTP_200_OK)
+        self.assertEqual(resposta.data, [])
+
+    def test_pergunta_respondida_aparece(self):
+        from .models import ProductQuestion
+
+        self.perguntar()
+        pergunta = ProductQuestion.objects.get()
+        pergunta.answer = 'Sim, contém lactose. O rótulo traz a informação completa.'
+        pergunta.save()
+        self.client.force_authenticate(None)
+
+        resposta = self.client.get(self.url)
+
+        self.assertEqual(len(resposta.data), 1)
+        self.assertIn('contém lactose', resposta.data[0]['answer'])
+
+    def test_data_da_resposta_acompanha_a_resposta(self):
+        """Dois campos soltos no admin garantem o dia em que um fica sem o outro."""
+        from .models import ProductQuestion
+
+        self.perguntar()
+        pergunta = ProductQuestion.objects.get()
+        self.assertIsNone(pergunta.answered_at)
+
+        pergunta.answer = 'Sim, contém lactose.'
+        pergunta.save()
+        self.assertIsNotNone(pergunta.answered_at)
+
+        # Apagar a resposta tira a pergunta do site e limpa a data junto.
+        pergunta.answer = ''
+        pergunta.save()
+        self.assertIsNone(pergunta.answered_at)
+
+    def test_pergunta_nao_expoe_dado_pessoal(self):
+        from .models import ProductQuestion
+
+        self.alice.last_name = 'Sobrenome'
+        self.alice.email = 'alice@exemplo.com'
+        self.alice.save()
+        self.perguntar()
+        pergunta = ProductQuestion.objects.get()
+        pergunta.answer = 'Sim, contém.'
+        pergunta.save()
+        self.client.force_authenticate(None)
+
+        bruto = str(self.client.get(self.url).data)
+        self.assertNotIn('Sobrenome', bruto)
+        self.assertNotIn('alice@exemplo.com', bruto)
+
+    def test_cliente_nao_responde_a_propria_pergunta(self):
+        """A resposta é da loja. Vir do corpo do POST deixaria qualquer pessoa
+        publicar uma resposta assinada como se fosse da loja."""
+        from .models import ProductQuestion
+
+        self.client.force_authenticate(self.alice)
+        self.client.post(self.url, {
+            'question': 'Esse whey contém lactose?',
+            'answer': 'Não contém lactose nenhuma, pode tomar sem medo.',
+        })
+
+        self.assertEqual(ProductQuestion.objects.get().answer, '')
+
+
+class MaisVendidosTests(BaseCatalogo):
+    def _vender(self, produto, quantidade):
+        from orders.models import Address, Customer, Order, OrderItem
+
+        user = User.objects.create_user(
+            f'cliente{produto.pk}{quantidade}', password='SenhaForte123'
+        )
+        Customer.objects.create(user=user)
+        endereco = Address.objects.create(
+            customer=user.customer, recipient_name='X', zip_code='01001-000',
+            street='Rua A', number='1', neighborhood='Centro', city='SP', state='SP',
+        )
+        pedido = Order.objects.create(
+            customer=user.customer, address=endereco, total_amount=100,
+        )
+        OrderItem.objects.create(
+            order=pedido, variant=produto.variants.first(), quantity=quantidade,
+            unit_price=100, product_name=produto.name, variant_label='Padrão',
+        )
+        return pedido
+
+    def test_ordena_pelo_que_mais_saiu(self):
+        pouco = criar_produto('Pouco vendido', self.growth, self.categoria, [
+            ('', 900, '100.00', None, 50),
+        ])
+        muito = criar_produto('Mais vendido', self.max_t, self.categoria, [
+            ('', 900, '100.00', None, 50),
+        ])
+        self._vender(pouco, 1)
+        self._vender(muito, 9)
+
+        resposta = self.client.get(reverse('product-list'), {'ordering': '-sales_count'})
+        nomes = [p['name'] for p in resposta.data['results']]
+
+        self.assertEqual(nomes[:2], ['Mais vendido', 'Pouco vendido'])
+
+    def test_pedido_cancelado_nao_conta_como_venda(self):
+        from orders.models import Order
+
+        produto = criar_produto('Cancelado', self.growth, self.categoria, [
+            ('', 900, '100.00', None, 50),
+        ])
+        outro = criar_produto('Normal', self.max_t, self.categoria, [
+            ('', 900, '100.00', None, 50),
+        ])
+        pedido = self._vender(produto, 20)
+        pedido.status = Order.Status.CANCELLED
+        pedido.save()
+        self._vender(outro, 1)
+
+        resposta = self.client.get(reverse('product-list'), {'ordering': '-sales_count'})
+        nomes = [p['name'] for p in resposta.data['results']]
+
+        self.assertEqual(nomes[0], 'Normal')
+
+    def test_vendas_nao_corrompem_o_preco_minimo(self):
+        """Mesma lição das avaliações: dois caminhos multivalorados na mesma
+        query multiplicam as linhas. Este teste falha se alguém trocar a
+        subconsulta das vendas por mais um annotate com JOIN."""
+        produto = criar_produto('Whey', self.growth, self.categoria, [
+            ('Chocolate', 900, '100.00', None, 50),
+            ('Morango', 900, '150.00', None, 50),
+        ])
+        self._vender(produto, 3)
+        self._vender(produto, 4)
+
+        d = self.client.get(
+            reverse('product-list'), {'ordering': '-sales_count'}
+        ).data['results'][0]
+
+        self.assertEqual(d['current_price'], '100.00')
+        self.assertEqual(d['variant_count'], 2)

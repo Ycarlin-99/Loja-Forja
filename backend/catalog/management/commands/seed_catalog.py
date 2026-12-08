@@ -6,7 +6,10 @@ sabor tambem tem uma variacao, so que unica: assim a loja trata "um sabor" e
 
 O comando e idempotente: rodar de novo nao duplica nada, so cria o que faltar.
 """
+from datetime import timedelta
+
 from django.core.management.base import BaseCommand
+from django.utils import timezone
 
 from catalog.models import Brand, Category, Product, ProductVariant
 
@@ -267,6 +270,7 @@ class Command(BaseCommand):
             )
             if criado:
                 produtos_criados += 1
+                self._espalhar_data(produto, produtos_criados)
 
             for posicao, (sabor, peso, preco, promo, estoque) in enumerate(variacoes):
                 _, nova = ProductVariant.objects.get_or_create(
@@ -284,8 +288,25 @@ class Command(BaseCommand):
                     variacoes_criadas += 1
 
         total_variacoes = sum(len(p[4]) for p in PRODUCTS)
+
         self.stdout.write(self.style.SUCCESS(
             f'Seed concluído: {len(category_objs)} categorias, {len(brand_objs)} marcas, '
             f'{produtos_criados} produtos criados (de {len(PRODUCTS)}), '
             f'{variacoes_criadas} variações criadas (de {total_variacoes}).'
         ))
+
+    def _espalhar_data(self, produto, ordem):
+        """Finge que o catálogo foi montado ao longo do tempo, não de uma vez.
+
+        Sem isto, os 51 produtos nascem no mesmo segundo: o selo de lançamento
+        acende em todos — e selo em tudo não informa nada — e ordenar por
+        "Lançamentos" devolve uma ordem arbitrária.
+
+        Os quatro primeiros ficam dentro da janela de lançamento; o resto
+        recua uma semana por produto. `created_at` é auto_now_add, então só dá
+        para mexer com update() depois de criado.
+        """
+        dias = 2 if ordem <= 4 else 40 + ordem * 7
+        Product.objects.filter(pk=produto.pk).update(
+            created_at=timezone.now() - timedelta(days=dias)
+        )

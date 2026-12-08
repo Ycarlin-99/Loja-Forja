@@ -1,11 +1,15 @@
 from rest_framework import serializers
 
+from core.precos import resumo as resumo_de_preco
+
 from .models import (
     Brand,
     Category,
     NutritionFact,
     Product,
+    ProductHighlight,
     ProductImage,
+    ProductQuestion,
     ProductVariant,
     Review,
 )
@@ -70,6 +74,30 @@ class NutritionFactSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'amount', 'daily_value']
 
 
+class ProductHighlightSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProductHighlight
+        fields = ['id', 'title', 'text']
+
+
+class ProductQuestionSerializer(serializers.ModelSerializer):
+    author_name = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = ProductQuestion
+        fields = ['id', 'question', 'answer', 'author_name', 'created_at', 'answered_at']
+        read_only_fields = ['answer', 'author_name', 'created_at', 'answered_at']
+
+    def validate_question(self, valor):
+        texto = (valor or '').strip()
+        if len(texto) < 10:
+            raise serializers.ValidationError(
+                'Escreva a pergunta com um pouco mais de detalhe: '
+                'pelo menos 10 caracteres.'
+            )
+        return texto
+
+
 class ProductVariantSerializer(serializers.ModelSerializer):
     current_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     in_stock = serializers.BooleanField(read_only=True)
@@ -77,6 +105,14 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     label = serializers.CharField(read_only=True)
     # Quantas doses o tamanho rende; null quando não dá para calcular.
     servings = serializers.IntegerField(read_only=True)
+    price_per_serving = serializers.DecimalField(
+        max_digits=10, decimal_places=2, read_only=True, allow_null=True
+    )
+    discount_percent = serializers.IntegerField(read_only=True, allow_null=True)
+    low_stock = serializers.BooleanField(read_only=True)
+    # Preço à vista e parcelamento desta variação. Calculado no servidor para o
+    # carrinho e a vitrine mostrarem a mesma conta.
+    preco = serializers.SerializerMethodField()
     image = serializers.SerializerMethodField()
 
     class Meta:
@@ -84,8 +120,12 @@ class ProductVariantSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'flavor', 'weight_grams', 'price', 'promotional_price',
             'current_price', 'stock_quantity', 'in_stock', 'is_on_sale',
-            'label', 'servings', 'image',
+            'label', 'servings', 'price_per_serving', 'discount_percent',
+            'low_stock', 'preco', 'image',
         ]
+
+    def get_preco(self, obj):
+        return resumo_de_preco(obj.current_price)
 
     def get_image(self, obj):
         """Imagem daquele sabor, para o seletor trocar a foto junto."""
@@ -106,6 +146,12 @@ class ProductListSerializer(serializers.ModelSerializer):
     # Anotados no queryset por subconsulta; null quando ninguém avaliou.
     rating_average = serializers.FloatField(read_only=True, allow_null=True)
     review_count = serializers.IntegerField(read_only=True, default=0)
+    # Selos da vitrine. Vêm prontos do servidor porque o card não recebe as
+    # variações e não teria como calcular desconto nem estoque.
+    discount_percent = serializers.IntegerField(read_only=True, allow_null=True)
+    is_new = serializers.BooleanField(read_only=True)
+    low_stock = serializers.BooleanField(read_only=True)
+    preco = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
@@ -113,7 +159,11 @@ class ProductListSerializer(serializers.ModelSerializer):
             'id', 'name', 'slug', 'category', 'brand', 'product_type',
             'current_price', 'list_price', 'has_price_range', 'variant_count',
             'in_stock', 'primary_image', 'rating_average', 'review_count',
+            'discount_percent', 'is_new', 'low_stock', 'preco',
         ]
+
+    def get_preco(self, obj):
+        return resumo_de_preco(obj.current_price)
 
     def _variacao_mais_barata(self, obj):
         ativas = obj.active_variants
@@ -142,20 +192,23 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     variants = ProductVariantSerializer(many=True, read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
     nutrition_facts = NutritionFactSerializer(many=True, read_only=True)
+    highlights = ProductHighlightSerializer(many=True, read_only=True)
     current_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     max_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     has_price_range = serializers.BooleanField(read_only=True)
     in_stock = serializers.BooleanField(read_only=True)
     rating_average = serializers.FloatField(read_only=True, allow_null=True)
     review_count = serializers.IntegerField(read_only=True, default=0)
+    is_new = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Product
         fields = [
             'id', 'name', 'slug', 'category', 'brand', 'product_type',
             'description', 'usage_instructions', 'ingredients', 'warnings',
-            'serving_size', 'nutrition_facts',
+            'allergens', 'storage_instructions', 'age_group',
+            'serving_size', 'nutrition_facts', 'highlights',
             'current_price', 'max_price', 'has_price_range',
             'in_stock', 'variants', 'images',
-            'rating_average', 'review_count', 'created_at',
+            'rating_average', 'review_count', 'is_new', 'created_at',
         ]
