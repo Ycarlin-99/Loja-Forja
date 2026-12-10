@@ -8,28 +8,38 @@ from catalog.models import ProductVariant
 
 
 class Customer(models.Model):
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='customer')
-    phone = models.CharField(max_length=20, blank=True)
-    cpf = models.CharField(max_length=14, blank=True)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='customer',
+        verbose_name='Conta de acesso',
+    )
+    phone = models.CharField(max_length=20, blank=True, verbose_name='Telefone')
+    cpf = models.CharField(max_length=14, blank=True, verbose_name='CPF')
+
+    class Meta:
+        verbose_name = 'cliente'
+        verbose_name_plural = 'clientes'
 
     def __str__(self):
         return self.user.get_username()
 
 
 class Address(models.Model):
-    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='addresses')
-    recipient_name = models.CharField(max_length=150)
-    zip_code = models.CharField(max_length=9)
-    street = models.CharField(max_length=200)
-    number = models.CharField(max_length=20)
-    complement = models.CharField(max_length=100, blank=True)
-    neighborhood = models.CharField(max_length=100)
-    city = models.CharField(max_length=100)
-    state = models.CharField(max_length=2)
-    is_default = models.BooleanField(default=False)
+    customer = models.ForeignKey(
+        Customer, on_delete=models.CASCADE, related_name='addresses', verbose_name='Cliente',
+    )
+    recipient_name = models.CharField(max_length=150, verbose_name='Quem recebe')
+    zip_code = models.CharField(max_length=9, verbose_name='CEP')
+    street = models.CharField(max_length=200, verbose_name='Rua')
+    number = models.CharField(max_length=20, verbose_name='Número')
+    complement = models.CharField(max_length=100, blank=True, verbose_name='Complemento')
+    neighborhood = models.CharField(max_length=100, verbose_name='Bairro')
+    city = models.CharField(max_length=100, verbose_name='Cidade')
+    state = models.CharField(max_length=2, verbose_name='Estado (UF)')
+    is_default = models.BooleanField(default=False, verbose_name='Endereço principal')
 
     class Meta:
-        verbose_name_plural = 'addresses'
+        verbose_name = 'endereço'
+        verbose_name_plural = 'endereços'
 
     def __str__(self):
         return f'{self.street}, {self.number} - {self.city}/{self.state}'
@@ -40,10 +50,15 @@ class Cart(models.Model):
     # CartView exige login. O campo foi removido para o modelo nao prometer
     # algo que o codigo nao faz; volta junto com a funcionalidade, se vier.
     user = models.OneToOneField(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='cart', null=True, blank=True
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='cart', null=True, blank=True,
+        verbose_name='Cliente',
     )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Criado em')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Última alteração')
+
+    class Meta:
+        verbose_name = 'carrinho'
+        verbose_name_plural = 'carrinhos'
 
     @property
     def items_total(self):
@@ -72,14 +87,23 @@ class Cart(models.Model):
 
 
 class CartItem(models.Model):
-    cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name='items')
+    cart = models.ForeignKey(
+        Cart, on_delete=models.CASCADE, related_name='items', verbose_name='Carrinho',
+    )
     # Aponta para a variacao, nao para o produto: e a variacao que tem preco e
     # estoque. Dois sabores do mesmo whey sao duas linhas distintas do carrinho.
-    variant = models.ForeignKey(ProductVariant, on_delete=models.CASCADE, related_name='cart_items')
-    quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    variant = models.ForeignKey(
+        ProductVariant, on_delete=models.CASCADE, related_name='cart_items',
+        verbose_name='Variação',
+    )
+    quantity = models.PositiveIntegerField(
+        default=1, validators=[MinValueValidator(1)], verbose_name='Quantidade',
+    )
 
     class Meta:
         unique_together = ['cart', 'variant']
+        verbose_name = 'item do carrinho'
+        verbose_name_plural = 'itens do carrinho'
 
     @property
     def subtotal(self):
@@ -98,31 +122,46 @@ class Order(models.Model):
         DELIVERED = 'delivered', 'Entregue'
         CANCELLED = 'cancelled', 'Cancelado'
 
-    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='orders')
+    customer = models.ForeignKey(
+        Customer, on_delete=models.PROTECT, related_name='orders', verbose_name='Cliente',
+    )
     # Referencia ao endereco cadastrado, que pode sumir depois. A verdade do
     # pedido sao os campos shipping_* abaixo, copiados na hora da compra: se o
     # cliente editar ou apagar o endereco, o historico do pedido nao muda.
     address = models.ForeignKey(
-        Address, on_delete=models.SET_NULL, related_name='orders', null=True, blank=True
+        Address, on_delete=models.SET_NULL, related_name='orders', null=True, blank=True,
+        verbose_name='Endereço cadastrado do cliente',
     )
-    shipping_recipient = models.CharField(max_length=150, blank=True)
-    shipping_zip_code = models.CharField(max_length=9, blank=True)
-    shipping_street = models.CharField(max_length=200, blank=True)
-    shipping_number = models.CharField(max_length=20, blank=True)
-    shipping_complement = models.CharField(max_length=100, blank=True)
-    shipping_neighborhood = models.CharField(max_length=100, blank=True)
-    shipping_city = models.CharField(max_length=100, blank=True)
-    shipping_state = models.CharField(max_length=2, blank=True)
+    # Os rotulos nao repetem "de entrega" porque estes campos ficam juntos num
+    # bloco chamado "Entrega" no formulario do pedido.
+    shipping_recipient = models.CharField(max_length=150, blank=True, verbose_name='Quem recebe')
+    shipping_zip_code = models.CharField(max_length=9, blank=True, verbose_name='CEP')
+    shipping_street = models.CharField(max_length=200, blank=True, verbose_name='Rua')
+    shipping_number = models.CharField(max_length=20, blank=True, verbose_name='Número')
+    shipping_complement = models.CharField(max_length=100, blank=True, verbose_name='Complemento')
+    shipping_neighborhood = models.CharField(max_length=100, blank=True, verbose_name='Bairro')
+    shipping_city = models.CharField(max_length=100, blank=True, verbose_name='Cidade')
+    shipping_state = models.CharField(max_length=2, blank=True, verbose_name='Estado (UF)')
 
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
-    items_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    shipping_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    total_amount = models.DecimalField(max_digits=10, decimal_places=2)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING, verbose_name='Situação',
+    )
+    items_amount = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0, verbose_name='Soma dos produtos',
+    )
+    shipping_cost = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0, verbose_name='Frete',
+    )
+    total_amount = models.DecimalField(
+        max_digits=10, decimal_places=2, verbose_name='Total cobrado',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Data do pedido')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Última alteração')
 
     class Meta:
         ordering = ['-created_at']
+        verbose_name = 'pedido'
+        verbose_name_plural = 'pedidos'
 
     # Status em que o pedido ainda pode ser cancelado pelo proprio cliente.
     CANCELAVEIS = {Status.PENDING}
@@ -189,14 +228,32 @@ class Order(models.Model):
 
 
 class OrderItem(models.Model):
-    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
-    variant = models.ForeignKey(ProductVariant, on_delete=models.PROTECT, related_name='order_items')
-    quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
-    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    order = models.ForeignKey(
+        Order, on_delete=models.CASCADE, related_name='items', verbose_name='Pedido',
+    )
+    variant = models.ForeignKey(
+        ProductVariant, on_delete=models.PROTECT, related_name='order_items',
+        verbose_name='Variação',
+    )
+    quantity = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)], verbose_name='Quantidade',
+    )
+    unit_price = models.DecimalField(
+        max_digits=10, decimal_places=2, verbose_name='Preço pago por unidade',
+    )
     # Nome e variacao congelados no momento da compra. Sem isto, renomear ou
-    # remover um sabor reescreveria o historico de quem ja comprou.
-    product_name = models.CharField(max_length=200, blank=True)
-    variant_label = models.CharField(max_length=120, blank=True)
+    # remover um sabor reescreveria o historico de quem ja comprou. Os rotulos
+    # dizem "na compra" para o lojista nao achar que editar aqui muda o catalogo.
+    product_name = models.CharField(
+        max_length=200, blank=True, verbose_name='Produto (nome na compra)',
+    )
+    variant_label = models.CharField(
+        max_length=120, blank=True, verbose_name='Variação (nome na compra)',
+    )
+
+    class Meta:
+        verbose_name = 'item do pedido'
+        verbose_name_plural = 'itens do pedido'
 
     @property
     def subtotal(self):

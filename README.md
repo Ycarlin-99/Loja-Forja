@@ -210,6 +210,24 @@ saiu de linha é desativar: apagar reescreveria o pedido de quem comprou. Na
 remoção em massa, o painel apaga o que pode e diz quais ficaram de pé e por
 quê.
 
+### Tudo em português
+
+O painel não tem uma palavra em inglês. Cada modelo tem `verbose_name` e cada
+campo tem rótulo, e cada app tem `verbose_name` no `apps.py` — sem isso o
+Django cai no nome do módulo e a seção vira `CATALOG`, em caixa alta.
+
+Os rótulos dizem o que o campo é na loja, não como ele se chama no banco:
+`shipping_recipient` é **Quem recebe**, `raw_response` é **Resposta técnica do
+provedor**. Em `OrderItem`, `product_name` é **Produto (nome na compra)** — o
+nome foi congelado no fechamento do pedido, e sem o rótulo dizer isso parece
+que editar ali renomeia o produto no catálogo.
+
+No pedido, **Soma dos produtos**, **Frete** e **Total cobrado** são somente
+leitura. Os três são calculados no fechamento, e o total não é recalculado ao
+editar as parcelas: deixar os dois primeiros editáveis prometia um acerto que
+não acontece e deixaria a tela mostrando uma conta que não fecha com o que foi
+cobrado de verdade.
+
 ## Preço à vista e parcelamento
 
 Loja brasileira não anuncia um número: anuncia três. O preço cheio riscado, o
