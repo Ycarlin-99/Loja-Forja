@@ -167,7 +167,7 @@ npm run dev
 ## Testes
 
 ```bash
-cd backend && python manage.py test     # 108 testes
+cd backend && python manage.py test     # 117 testes
 cd frontend && npm test                 # 40 testes
 ```
 
@@ -179,6 +179,36 @@ mínimo por multiplicação de linhas no SQL.
 
 O frontend cobre os componentes que decidem o que a pessoa vê: card de produto,
 bloco de preço, estrelas, paginação, barra de frete e o limite de erro.
+
+## Painel do lojista
+
+Cadastrar, editar e tirar produtos de circulação é tudo no admin do Django, em
+http://localhost:8000/admin/, já em português.
+
+O formulário de produto abre com as **variações** à mostra e o resto recolhido
+(rótulo, destaques, tabela nutricional, imagens). Preço e estoque moram na
+variação — sem ela o produto não tem o que vender, então é esse bloco que
+precisa estar na frente. Os outros abrem em um clique.
+
+| Tarefa | Onde |
+|--------|------|
+| Mudar preço ou repor estoque | *Variações* — edita direto na lista, sem abrir formulário |
+| Ver o que está acabando | *Produtos* → filtro **Por situação do estoque** |
+| Cadastrar um irmão de produto que já existe | abrir o produto → **Salvar como novo**, ou a ação **Duplicar** |
+| Tirar da loja | ação **Desativar** |
+| Responder dúvidas | *Perguntas* — abre nas pendentes |
+
+**Duplicar** copia variações, destaques e tabela nutricional. A cópia nasce
+**desativada, com estoque zerado e sem imagens**: cópia pela metade não pode
+cair na vitrine, e as unidades na prateleira são do produto original, não da
+cópia.
+
+**Produto já vendido não tem botão de remover.** O banco também barra
+(`OrderItem.variant` é `PROTECT`), mas barrar só lá entrega uma tela de erro
+técnica depois de a pessoa já ter confirmado. O caminho para um produto que
+saiu de linha é desativar: apagar reescreveria o pedido de quem comprou. Na
+remoção em massa, o painel apaga o que pode e diz quais ficaram de pé e por
+quê.
 
 ## Preço à vista e parcelamento
 

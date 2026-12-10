@@ -17,12 +17,15 @@ ESTOQUE_BAIXO = 5
 
 
 class Category(models.Model):
-    name = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=100, unique=True, verbose_name='Nome')
     slug = models.SlugField(max_length=120, unique=True, blank=True)
-    description = models.TextField(blank=True)
+    description = models.TextField(blank=True, verbose_name='Descrição')
 
     class Meta:
-        verbose_name_plural = 'categories'
+        # Os nomes em português não são enfeite: são o que o painel mostra em
+        # titulo de pagina, botao de adicionar e mensagem de confirmacao.
+        verbose_name = 'categoria'
+        verbose_name_plural = 'categorias'
         ordering = ['name']
 
     def save(self, *args, **kwargs):
@@ -35,10 +38,12 @@ class Category(models.Model):
 
 
 class Brand(models.Model):
-    name = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=100, unique=True, verbose_name='Nome')
     slug = models.SlugField(max_length=120, unique=True, blank=True)
 
     class Meta:
+        verbose_name = 'marca'
+        verbose_name_plural = 'marcas'
         ordering = ['name']
 
     def save(self, *args, **kwargs):
@@ -70,12 +75,24 @@ class Product(models.Model):
         BAR = 'bar', 'Barra e Snack'
         OTHER = 'other', 'Outro'
 
-    category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name='products')
-    brand = models.ForeignKey(Brand, on_delete=models.PROTECT, related_name='products')
-    name = models.CharField(max_length=200)
-    slug = models.SlugField(max_length=220, unique=True, blank=True)
-    product_type = models.CharField(max_length=20, choices=ProductType.choices, default=ProductType.OTHER)
-    description = models.TextField(blank=True)
+    category = models.ForeignKey(
+        Category, on_delete=models.PROTECT, related_name='products',
+        verbose_name='Categoria',
+    )
+    brand = models.ForeignKey(
+        Brand, on_delete=models.PROTECT, related_name='products',
+        verbose_name='Marca',
+    )
+    name = models.CharField(max_length=200, verbose_name='Nome')
+    slug = models.SlugField(
+        max_length=220, unique=True, blank=True,
+        help_text='Endereço do produto no site. Deixe em branco para gerar pelo nome.',
+    )
+    product_type = models.CharField(
+        max_length=20, choices=ProductType.choices, default=ProductType.OTHER,
+        verbose_name='Tipo',
+    )
+    description = models.TextField(blank=True, verbose_name='Descrição')
 
     # Informacoes de rotulo. Ficam no produto, e nao na variacao: sabores
     # diferentes do mesmo whey variam pouco, e lojas publicam uma tabela so.
@@ -115,11 +132,17 @@ class Product(models.Model):
         help_text='Grupo populacional do rótulo. Ex.: maiores de 19 anos.',
     )
 
-    is_active = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    is_active = models.BooleanField(
+        default=True, verbose_name='Ativo',
+        help_text='Desmarcado, o produto some da loja mas continua aqui e no '
+                  'histórico de quem já comprou.',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Criado em')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Atualizado em')
 
     class Meta:
+        verbose_name = 'produto'
+        verbose_name_plural = 'produtos'
         ordering = ['-created_at']
 
     def save(self, *args, **kwargs):
@@ -215,16 +238,30 @@ class Product(models.Model):
 class ProductVariant(models.Model):
     """Uma opcao comprável de um produto: o sabor e o tamanho que vao ao carrinho."""
 
-    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='variants')
-    flavor = models.CharField(max_length=100, blank=True)
-    weight_grams = models.PositiveIntegerField(null=True, blank=True, help_text='Peso líquido em gramas')
-    price = models.DecimalField(max_digits=10, decimal_places=2)
-    promotional_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
-    stock_quantity = models.PositiveIntegerField(default=0)
-    is_active = models.BooleanField(default=True)
-    position = models.PositiveSmallIntegerField(default=0, help_text='Ordem de exibição')
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name='variants',
+        verbose_name='Produto',
+    )
+    flavor = models.CharField(max_length=100, blank=True, verbose_name='Sabor')
+    weight_grams = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name='Peso (g)',
+        help_text='Peso líquido em gramas.',
+    )
+    price = models.DecimalField(max_digits=10, decimal_places=2, verbose_name='Preço')
+    promotional_price = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        verbose_name='Preço promocional',
+        help_text='Preenchido, vira o preço cobrado e o cheio aparece riscado.',
+    )
+    stock_quantity = models.PositiveIntegerField(default=0, verbose_name='Estoque')
+    is_active = models.BooleanField(default=True, verbose_name='Ativa')
+    position = models.PositiveSmallIntegerField(
+        default=0, verbose_name='Ordem', help_text='Ordem de exibição.',
+    )
 
     class Meta:
+        verbose_name = 'variação'
+        verbose_name_plural = 'variações'
         ordering = ['position', 'id']
         constraints = [
             models.UniqueConstraint(
@@ -473,17 +510,24 @@ class ProductQuestion(models.Model):
 
 
 class ProductImage(models.Model):
-    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='images')
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE, related_name='images',
+        verbose_name='Produto',
+    )
     # Preenchido quando a imagem e daquele sabor especifico: assim trocar de
     # sabor no seletor troca a foto. Nulo = imagem que serve ao produto inteiro.
     variant = models.ForeignKey(
-        ProductVariant, on_delete=models.CASCADE, related_name='images', null=True, blank=True
+        ProductVariant, on_delete=models.CASCADE, related_name='images',
+        null=True, blank=True, verbose_name='Variação',
+        help_text='Deixe vazio para uma foto do produto inteiro.',
     )
-    image = models.ImageField(upload_to='products/')
-    is_primary = models.BooleanField(default=False)
-    order = models.PositiveSmallIntegerField(default=0)
+    image = models.ImageField(upload_to='products/', verbose_name='Arquivo')
+    is_primary = models.BooleanField(default=False, verbose_name='Principal')
+    order = models.PositiveSmallIntegerField(default=0, verbose_name='Ordem')
 
     class Meta:
+        verbose_name = 'imagem'
+        verbose_name_plural = 'imagens'
         ordering = ['order']
 
     def __str__(self):

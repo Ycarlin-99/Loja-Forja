@@ -730,3 +730,140 @@ class MaisVendidosTests(BaseCatalogo):
 
         self.assertEqual(d['current_price'], '100.00')
         self.assertEqual(d['variant_count'], 2)
+
+
+class PainelDeGestaoTests(BaseCatalogo):
+    """O painel do lojista: duplicar um produto e a trava de remoção.
+
+    Entram aqui porque mexem em dado, não em layout: duplicar errado cria
+    produto com o estoque de outro, e apagar errado reescreve o pedido de
+    quem comprou.
+    """
+
+    def setUp(self):
+        from django.contrib.admin.sites import AdminSite
+
+        from .admin import ProductAdmin
+
+        self.admin = ProductAdmin(Product, AdminSite())
+        self.produto = criar_produto('Whey', self.growth, self.categoria, [
+            ('Chocolate', 900, '100.00', None, 40),
+            ('Morango', 900, '120.00', '90.00', 25),
+        ])
+
+    def _requisicao(self):
+        """Requisição mínima com suporte a mensagens, que as ações usam."""
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from django.test import RequestFactory
+
+        request = RequestFactory().post('/admin/catalog/product/')
+        request.user = User.objects.create_superuser('lojista', 'l@x.com', 'SenhaForte123')
+        request.session = {}
+        request._messages = FallbackStorage(request)
+        return request
+
+    def _vender(self, produto):
+        from orders.models import Address, Customer, Order, OrderItem
+
+        user = User.objects.create_user('comprador', password='SenhaForte123')
+        Customer.objects.create(user=user)
+        endereco = Address.objects.create(
+            customer=user.customer, recipient_name='X', zip_code='01001-000',
+            street='Rua A', number='1', neighborhood='Centro', city='SP', state='SP',
+        )
+        pedido = Order.objects.create(
+            customer=user.customer, address=endereco, total_amount=100,
+        )
+        OrderItem.objects.create(
+            order=pedido, variant=produto.variants.first(), quantity=1,
+            unit_price=100, product_name=produto.name, variant_label='Chocolate · 900g',
+        )
+
+    # ---------- duplicar ----------
+
+    def test_duplicar_copia_as_variacoes(self):
+        from .models import ProductHighlight
+
+        ProductHighlight.objects.create(
+            product=self.produto, title='24 g de proteína', text='Por porção.'
+        )
+        NutritionFact.objects.create(
+            product=self.produto, name='Proteínas', amount='24 g', daily_value='48%'
+        )
+
+        self.admin.duplicar(self._requisicao(), Product.objects.filter(pk=self.produto.pk))
+
+        copia = Product.objects.get(name='Whey (cópia)')
+        self.assertEqual(copia.variants.count(), 2)
+        self.assertEqual(copia.highlights.count(), 1)
+        self.assertEqual(copia.nutrition_facts.count(), 1)
+
+    def test_duplicar_nao_mexe_no_original(self):
+        """O original some se a ação reaproveitar o objeto em vez de copiar."""
+        self.admin.duplicar(self._requisicao(), Product.objects.filter(pk=self.produto.pk))
+
+        original = Product.objects.get(pk=self.produto.pk)
+        self.assertEqual(original.name, 'Whey')
+        self.assertEqual(original.variants.count(), 2)
+        self.assertEqual(Product.objects.count(), 2)
+
+    def test_copia_nasce_desligada_e_sem_estoque(self):
+        """Cópia pela metade não pode cair na vitrine, nem herdar unidades
+        que estão na prateleira do produto original."""
+        self.admin.duplicar(self._requisicao(), Product.objects.filter(pk=self.produto.pk))
+
+        copia = Product.objects.get(name='Whey (cópia)')
+        self.assertFalse(copia.is_active)
+        self.assertEqual([v.stock_quantity for v in copia.variants.all()], [0, 0])
+
+    def test_copia_mantem_os_precos(self):
+        self.admin.duplicar(self._requisicao(), Product.objects.filter(pk=self.produto.pk))
+
+        copia = Product.objects.get(name='Whey (cópia)')
+        morango = copia.variants.get(flavor='Morango')
+        self.assertEqual(morango.price, Decimal('120.00'))
+        self.assertEqual(morango.promotional_price, Decimal('90.00'))
+
+    def test_copia_ganha_slug_proprio(self):
+        """Slug repetido quebraria no UNIQUE do banco."""
+        self.admin.duplicar(self._requisicao(), Product.objects.filter(pk=self.produto.pk))
+
+        copia = Product.objects.get(name='Whey (cópia)')
+        self.assertNotEqual(copia.slug, self.produto.slug)
+        self.assertTrue(copia.slug)
+
+    # ---------- remoção ----------
+
+    def test_produto_vendido_nao_pode_ser_apagado(self):
+        self._vender(self.produto)
+        request = self._requisicao()
+
+        self.assertFalse(self.admin.has_delete_permission(request, self.produto))
+
+    def test_produto_nunca_vendido_pode_ser_apagado(self):
+        request = self._requisicao()
+        self.assertTrue(self.admin.has_delete_permission(request, self.produto))
+
+    def test_remocao_em_massa_poupa_o_que_ja_foi_vendido(self):
+        """Apaga o que dá e deixa o resto de pé, em vez de falhar inteira."""
+        livre = criar_produto('Nunca vendido', self.max_t, self.categoria, [
+            ('', 900, '50.00', None, 5),
+        ])
+        self._vender(self.produto)
+
+        self.admin.delete_queryset(self._requisicao(), Product.objects.all())
+
+        self.assertFalse(Product.objects.filter(pk=livre.pk).exists())
+        self.assertTrue(Product.objects.filter(pk=self.produto.pk).exists())
+
+    # ---------- ativar e desativar ----------
+
+    def test_desativar_tira_da_loja_sem_apagar(self):
+        self.admin.desativar(self._requisicao(), Product.objects.filter(pk=self.produto.pk))
+
+        self.produto.refresh_from_db()
+        self.assertFalse(self.produto.is_active)
+        self.assertTrue(Product.objects.filter(pk=self.produto.pk).exists())
+
+        resposta = self.client.get(reverse('product-list'))
+        self.assertEqual(resposta.data['count'], 0)
